@@ -150,6 +150,7 @@ def create_compliant_touchdown_task(
   *,
   max_tries: int = 1,
   recovery_task: bt.Node | None = None,
+  post_touchdown_task: bt.Node | None = None,
   fallback_task: bt.Node | None = None,
 ) -> bt.Node:
   """Builds a force-controlled compliant `move_to_contact` task with retry/fallback.
@@ -164,8 +165,12 @@ def create_compliant_touchdown_task(
   When `max_tries > 1`, the `move_to_contact` task is wrapped in `bt.Retry`
   (running `recovery_task`—such as re-approaching the unloaded standoff pose so
   `ActionId.TARE` executes in free space—between failed attempts). When
-  `fallback_task` is provided, the node is wrapped in `bt.Fallback` so that if
-  all `move_to_contact` attempts time out in simulation, execution falls back
+  `post_touchdown_task` is provided (e.g., a relative linear retract to relieve
+  palm contact force), it is sequenced after `move_to_contact` inside the
+  primary branch so that it only executes after a real compliant contact and
+  never lifts the gripper away from `fallback_task`. When `fallback_task` is
+  provided, the node is wrapped in `bt.Fallback` so that if all
+  `move_to_contact` attempts time out in simulation, execution falls back
   cleanly to `fallback_task` to complete the machine tending cycle.
 
   Args:
@@ -179,12 +184,15 @@ def create_compliant_touchdown_task(
         (`<= 1` disables the `bt.Retry` wrapper).
       recovery_task: Optional recovery `bt.Node` executed between retry
         attempts (e.g., linear move back to the unloaded standoff pose).
+      post_touchdown_task: Optional `bt.Node` executed immediately after
+        `move_to_contact` succeeds on the primary branch (skipped when
+        `fallback_task` runs).
       fallback_task: Optional fallback `bt.Node` executed via `bt.Fallback` if
         `move_to_contact` exhausts all retry attempts.
 
   Returns:
-      Configured SBL Behavior Tree node (`bt.Fallback`, `bt.Retry`, or
-      `bt.Task`).
+      Configured SBL Behavior Tree node (`bt.Fallback`, `bt.Sequence`,
+      `bt.Retry`, or `bt.Task`).
   """
   if touchdown is not None:
     direction = touchdown.direction
@@ -200,13 +208,23 @@ def create_compliant_touchdown_task(
   primary_node: bt.Node = contact_task
   if max_tries > 1:
     retry_name = (
-      f"{base_name} (Retry)" if fallback_task is not None else base_name
+      f"{base_name} (Retry)"
+      if fallback_task is not None or post_touchdown_task is not None
+      else base_name
     )
     primary_node = bt.Retry(
       max_tries=max_tries,
       child=contact_task,
       recovery=recovery_task,
       name=retry_name,
+    )
+  if post_touchdown_task is not None:
+    seq_name = (
+      f"{base_name} & Retract" if fallback_task is not None else base_name
+    )
+    primary_node = bt.Sequence(
+      name=seq_name,
+      children=[primary_node, post_touchdown_task],
     )
   if fallback_task is not None:
     return bt.Fallback(
@@ -373,7 +391,22 @@ def create_seated_approach_tasks(
     task_name=f"{label}: Fallback Linear Seat ({parent}/{frame_name})",
   )
 
-  tasks = [
+  retract_task = (
+    create_relative_retract_task(
+      robot=robot,
+      distance_meters=touchdown.retract_after_m,
+      excluded_collision_pairs=retract_excluded_collision_pairs
+      or excluded_collision_pairs,
+      task_name=(
+        f"{label}: Linear Retract"
+        f" ({touchdown.retract_after_m * 100:.1f} cm, -Z Tool)"
+      ),
+    )
+    if touchdown.retract_after_m > 0.0
+    else None
+  )
+
+  return [
     approach_task,
     create_compliant_touchdown_task(
       robot=robot,
@@ -381,20 +414,7 @@ def create_seated_approach_tasks(
       task_name=f"{label}: Compliant Touchdown (+Z Tool)",
       max_tries=touchdown_max_tries,
       recovery_task=reapproach_standoff_task,
+      post_touchdown_task=retract_task,
       fallback_task=fallback_seat_task,
     ),
   ]
-  if touchdown.retract_after_m > 0.0:
-    tasks.append(
-      create_relative_retract_task(
-        robot=robot,
-        distance_meters=touchdown.retract_after_m,
-        excluded_collision_pairs=retract_excluded_collision_pairs
-        or excluded_collision_pairs,
-        task_name=(
-          f"{label}: Linear Retract"
-          f" ({touchdown.retract_after_m * 100:.1f} cm, -Z Tool)"
-        ),
-      )
-    )
-  return tasks

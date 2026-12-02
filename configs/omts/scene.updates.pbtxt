@@ -6,15 +6,15 @@ updates {
     new_frame_name: "vise_pre_place"
     parent_t_new_frame {
       position {
-        x: -0.5326
-        y: -0.3021
+        x: -0.5250
+        y: -0.3000
         z: 1.2956
       }
       orientation {
-        x: 0.6762
-        y: -0.7367
-        z: -0.0043
-        w: 0.0065
+        x: 0.7071
+        y: -0.7071
+        z: 0.0
+        w: 0.0
       }
     }
     parent_object_with_filter {
@@ -31,15 +31,15 @@ updates {
     new_frame_name: "vise_place"
     parent_t_new_frame {
       position {
-        x: -0.5305
-        y: -0.3020
-        z: 1.2610
+        x: -0.5250
+        y: -0.3000
+        z: 1.2300
       }
       orientation {
-        x: 0.6842
-        y: -0.7286
-        z: 0.0220
-        w: -0.0226
+        x: 0.7071
+        y: -0.7071
+        z: 0.0
+        w: 0.0
       }
     }
     parent_object_with_filter {

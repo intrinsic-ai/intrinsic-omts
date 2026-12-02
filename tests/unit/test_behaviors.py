@@ -231,7 +231,7 @@ class BehaviorsTest(absltest.TestCase):
     )
 
     self.assertIsNotNone(pick_subtree)
-    self.assertEqual(len(pick_subtree.children), 13)
+    self.assertEqual(len(pick_subtree.children), 12)
     self.machine.build_open_door_task.assert_called_once_with(
       name="Open CNC Door"
     )
@@ -273,7 +273,7 @@ class BehaviorsTest(absltest.TestCase):
     )
 
     # Exactly one task more than the cuboid-center subtree above.
-    self.assertEqual(len(pick_subtree.children), 14)
+    self.assertEqual(len(pick_subtree.children), 13)
     self.assertEqual(
       planner.calls,
       [
@@ -396,7 +396,7 @@ class BehaviorsTest(absltest.TestCase):
     )
 
     self.assertIsNotNone(unload_subtree)
-    self.assertEqual(len(unload_subtree.children), 8)
+    self.assertEqual(len(unload_subtree.children), 7)
     child_names = [c.name for c in unload_subtree.children]
     self.assertLess(
       child_names.index("Grasp Machined Part"),
@@ -594,15 +594,11 @@ class BehaviorsTest(absltest.TestCase):
       label="Infeed Pick",
       excluded_collision_pairs=[("gripper", "raw_stock_2x3x5")],
     )
-    self.assertLen(tasks, 3)
-    approach_node, touchdown_node, retract_node = tasks
+    self.assertLen(tasks, 2)
+    approach_node, touchdown_node = tasks
     self.assertEqual(
       approach_node.name,
       "Infeed Pick: Linear Approach to Standoff (root/grasp)",
-    )
-    self.assertEqual(
-      retract_node.name,
-      "Infeed Pick: Linear Retract (1.5 cm, -Z Tool)",
     )
     self.assertIsInstance(touchdown_node, bt.Fallback)
     self.assertEqual(
@@ -610,8 +606,11 @@ class BehaviorsTest(absltest.TestCase):
     )
     self.assertLen(touchdown_node.tries, 2)
 
-    retry_node = touchdown_node.tries[0].node
+    primary_branch = touchdown_node.tries[0].node
     fallback_node = touchdown_node.tries[1].node
+    self.assertIsInstance(primary_branch, bt.Sequence)
+    self.assertLen(primary_branch.children, 2)
+    retry_node, retract_node = primary_branch.children
     self.assertIsInstance(retry_node, bt.Retry)
     self.assertEqual(retry_node.max_tries, 2)
     self.assertEqual(
@@ -623,6 +622,10 @@ class BehaviorsTest(absltest.TestCase):
     self.assertEqual(
       retry_node.recovery.name,
       "Infeed Pick: Re-approach Standoff (root/grasp)",
+    )
+    self.assertEqual(
+      retract_node.name,
+      "Infeed Pick: Linear Retract (1.5 cm, -Z Tool)",
     )
     self.assertEqual(
       fallback_node.name, "Infeed Pick: Fallback Linear Seat (root/grasp)"
@@ -1010,6 +1013,7 @@ class FakeSolution:
       "nvidia_pose_estimator_service": (
         "intrinsic_proto.perception.v1.PoseEstimationService",
       ),
+      "schunk_egp_64nnb": ("intrinsic_proto.eoat.PinchGripper",),
     }
     gripper_caps: set[str] = set()
     if "ai.intrinsic.gripper_cmd_skill" in skill_infos:
@@ -1067,6 +1071,11 @@ _INTRINSIC_CORE_SKILL_SPECS: dict[
     "MoveToContactParams",
     "MoveToContactResult",
     {"icon2": ["Icon2ForceControlPart", "Icon2PositionPart"]},
+  ),
+  "ai.intrinsic.control_pinch_gripper": (
+    "PinchGripperCommand",
+    "Empty",
+    {},
   ),
   "ai.intrinsic.attach_object_to_robot": (
     "AttachObjectToRobotParams",
@@ -1431,6 +1440,7 @@ class HermeticSolutionAndBehaviorTreeContractTest(absltest.TestCase):
     expected_skills = {
       "ai.intrinsic.move_robot",
       "ai.intrinsic.move_to_contact",
+      "ai.intrinsic.control_pinch_gripper",
       "ai.intrinsic.attach_object_to_robot",
       "ai.intrinsic.detach_object",
       "ai.intrinsic.dio_set_output",

@@ -434,6 +434,58 @@ class HardwareAdaptersTest(absltest.TestCase):
     self.assertIsInstance(open_vise_task, bt.Task)
     mock_update_world.assert_not_called()
 
+  def test_dio_cnc_machine_uses_control_pinch_gripper_when_available(self):
+    mock_solution = mock.MagicMock()
+    vise_handle = mock.MagicMock()
+    vise_handle.types = ["intrinsic_proto.eoat.PinchGripper"]
+    mock_solution.resources = {"schunk_egp_64nnb": vise_handle}
+
+    mock_control_pinch = mock.MagicMock()
+    mock_control_pinch.return_value = bt.PythonScript(function_body="pass")
+    mock_grasp_req = mock.MagicMock(name="GraspRequest")
+    mock_release_req = mock.MagicMock(name="ReleaseRequest")
+    mock_control_pinch.intrinsic_proto.eoat.GraspRequest = mock_grasp_req
+    mock_control_pinch.intrinsic_proto.eoat.ReleaseRequest = mock_release_req
+    mock_solution.skills.ai.intrinsic.control_pinch_gripper = mock_control_pinch
+
+    machine_config = MachineConfig(
+      door_open_pin=2,
+      door_close_pin=3,
+      vise_open_pin=4,
+      vise_close_pin=5,
+      cycle_start_pin=6,
+      cycle_complete_input_pin=None,
+      device_name="ur_module",
+      enclosure_object_name="cnc_enclosure",
+      vise_object_name="schunk_egp_64nnb",
+      door_open_joints=(0.4,),
+      door_closed_joints=(0.0,),
+      vise_open_joints=(0.011, 0.011),
+      vise_closed_joints=(0.0, 0.0),
+      output_block_name="standard_out",
+      input_block_name="standard_in",
+    )
+    machine = DioCncMachine(solution=mock_solution, config=machine_config)
+
+    open_vise_task = machine.build_open_vise_task(name="Open CNC Vise")
+    self.assertIsInstance(open_vise_task, bt.Sequence)
+    self.assertLen(open_vise_task.children, 2)
+    mock_control_pinch.assert_called_once_with(
+      pinch_gripper=vise_handle,
+      release=mock_release_req.return_value,
+    )
+    mock_solution.skills.ai.intrinsic.dio_set_output.assert_not_called()
+
+    mock_control_pinch.reset_mock()
+    close_vise_task = machine.build_close_vise_task(name="Clamp CNC Vise")
+    self.assertIsInstance(close_vise_task, bt.Sequence)
+    self.assertLen(close_vise_task.children, 2)
+    mock_control_pinch.assert_called_once_with(
+      pinch_gripper=vise_handle,
+      grasp=mock_grasp_req.return_value,
+    )
+    mock_solution.skills.ai.intrinsic.dio_set_output.assert_not_called()
+
   def test_ur_robot_skips_collision_rules_for_missing_world_objects(self):
     mock_solution = mock.MagicMock()
     mock_solution.world.list_object_names.return_value = [

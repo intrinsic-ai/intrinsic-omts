@@ -18,6 +18,18 @@ limitations under the License.
   <model name="schunk_egp_64nnb">
     <static>true</static>
     <link name="base_link">
+      <inertial>
+        <pose>0.0 0.0 0.057 0.0 0.0 0.0</pose>
+        <mass>0.58</mass>
+        <inertia>
+          <ixx>0.0007</ixx>
+          <ixy>0.0</ixy>
+          <ixz>0.0</ixz>
+          <iyy>0.0008</iyy>
+          <iyz>0.0</iyz>
+          <izz>0.0003</izz>
+        </inertia>
+      </inertial>
       <visual name="base_visual">
         <geometry>
           <mesh>
@@ -61,6 +73,18 @@ limitations under the License.
     </link>
     <link name="jaw_l_link">
       <pose relative_to="jaw_l_link_joint_prismatic"/>
+      <inertial>
+        <pose>-0.005 0.004 0.112 0.0 0.0 0.0</pose>
+        <mass>0.2</mass>
+        <inertia>
+          <ixx>0.0001</ixx>
+          <ixy>0.0</ixy>
+          <ixz>0.0</ixz>
+          <iyy>0.0001</iyy>
+          <iyz>0.0</iyz>
+          <izz>0.0001</izz>
+        </inertia>
+      </inertial>
       <visual name="jaw_l_visual">
         <geometry>
           <mesh>
@@ -87,7 +111,7 @@ limitations under the License.
         </geometry>
       </collision>
       <collision name="schunk-5522668 halter-5522668004_collider_box">
-        <pose>0.005 0.005798 0.10505 0.0 0.0 0.0</pose>
+        <pose>0.005 0.005798 0.1040 0.0 0.0 0.0</pose>
         <geometry>
           <box>
             <size>0.0564 0.011405 0.0192</size>
@@ -105,6 +129,18 @@ limitations under the License.
     </link>
     <link name="jaw_r_link">
       <pose relative_to="jaw_r_link_joint_prismatic"/>
+      <inertial>
+        <pose>0.005 -0.004 0.112 0.0 0.0 0.0</pose>
+        <mass>0.2</mass>
+        <inertia>
+          <ixx>0.0001</ixx>
+          <ixy>0.0</ixy>
+          <ixz>0.0</ixz>
+          <iyy>0.0001</iyy>
+          <iyz>0.0</iyz>
+          <izz>0.0001</izz>
+        </inertia>
+      </inertial>
       <visual name="jaw_r_visual">
         <geometry>
           <mesh>
@@ -131,7 +167,7 @@ limitations under the License.
         </geometry>
       </collision>
       <collision name="schunk-5522668 halter-5522668005_collider_box">
-        <pose>-0.005 -0.005825 0.10505 0.0 0.0 0.0</pose>
+        <pose>-0.005 -0.005825 0.1040 0.0 0.0 0.0</pose>
         <geometry>
           <box>
             <size>0.0564 0.01135 0.0192</size>
@@ -154,8 +190,10 @@ limitations under the License.
       <axis>
         <xyz>-1.0 0.0 0.0</xyz>
         <limit>
-          <lower>0.0</lower>
-          <upper>0.01</upper>
+          <lower>0.002</lower>
+          <upper>0.013</upper>
+          <effort>100.0</effort>
+          <velocity>0.1</velocity>
         </limit>
       </axis>
     </joint>
@@ -166,8 +204,10 @@ limitations under the License.
       <axis>
         <xyz>1.0 0.0 0.0</xyz>
         <limit>
-          <lower>0.0</lower>
-          <upper>0.01</upper>
+          <lower>0.002</lower>
+          <upper>0.013</upper>
+          <effort>100.0</effort>
+          <velocity>0.1</velocity>
         </limit>
       </axis>
     </joint>

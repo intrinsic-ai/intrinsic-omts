@@ -25,7 +25,13 @@ import math
 import os
 
 from absl.testing import absltest
-from google.protobuf import any_pb2, text_format
+from google.protobuf import (
+  any_pb2,
+  descriptor_pool,
+  message_factory,
+  text_format,
+)
+from intrinsic.assets.build_defs import asset_pb2
 from intrinsic.assets.services.proto import service_manifest_pb2
 from intrinsic.icon.control.parts.hal.adio_part import (
   hal_adio_part_config_pb2,
@@ -102,6 +108,34 @@ def _config_paths() -> list[str]:
 def _textproto_paths() -> list[str]:
   """Returns all .textproto service configs and manifests under configs/."""
   return sorted(glob.glob(_TEXTPROTO_GLOB))
+
+
+def _load_asset_info_descriptor_pool(
+  asset_info_suffix: str,
+) -> descriptor_pool.DescriptorPool:
+  """Loads a FileDescriptorSet from a Bazel-built .asset_info.binpb runfile."""
+  search_roots = [
+    r
+    for r in (
+      os.environ.get("TEST_SRCDIR"),
+      os.environ.get("PYTHON_RUNFILES"),
+      "..",
+      ".",
+    )
+    if r and os.path.isdir(r)
+  ]
+  for root in search_roots:
+    for dirpath, _, filenames in os.walk(root):
+      for fname in filenames:
+        full_path = os.path.join(dirpath, fname)
+        if full_path.endswith(asset_info_suffix):
+          with open(full_path, "rb") as f:
+            info = asset_pb2.AssetInfo.FromString(f.read())
+          pool = descriptor_pool.DescriptorPool()
+          for file_proto in info.file_descriptor_set.file:
+            pool.Add(file_proto)
+          return pool
+  raise FileNotFoundError(f"Could not find runfile '{asset_info_suffix}'.")
 
 
 def _load_updates_proto(
@@ -312,6 +346,41 @@ class WorldUpdateConfigsTest(absltest.TestCase):
           text_format.Parse(contents, manifest)
           self.assertTrue(manifest.metadata.id.package)
           self.assertTrue(manifest.metadata.id.name)
+        elif path.endswith("schunk_vise_config.textproto"):
+          pool = _load_asset_info_descriptor_pool(
+            "pinch_gripper_realtime_control_service.asset_info.binpb"
+          )
+          any_desc = pool.FindMessageTypeByName("google.protobuf.Any")
+          any_cls = message_factory.GetMessageClass(any_desc)
+          any_msg = any_cls()
+          text_format.Parse(contents, any_msg, descriptor_pool=pool)
+          self.assertTrue(any_msg.type_url, f"{path} produced empty type_url")
+          self.assertTrue(
+            any_msg.value, f"{path} produced empty serialized payload"
+          )
+          cfg_desc = pool.FindMessageTypeByName(
+            "intrinsic_proto.gripper_service."
+            "PinchGripperRealtimeControlServiceConfig"
+          )
+          cfg_msg = message_factory.GetMessageClass(cfg_desc)()
+          self.assertTrue(any_msg.Unpack(cfg_msg))
+          self.assertTrue(cfg_msg.service_instance_name)
+          self.assertTrue(cfg_msg.is_default_closed)
+          app_cfg = load_app_config("configs/omts/app_config.yaml")
+          self.assertIsNotNone(app_cfg.machine)
+          assert app_cfg.machine is not None
+          block = app_cfg.machine.output_block_name
+          close_key = f"{block}.{app_cfg.machine.vise_close_pin}"
+          open_key = f"{block}.{app_cfg.machine.vise_open_pin}"
+          self.assertEqual(
+            dict(cfg_msg.signals.grasp.bool_values),
+            {close_key: True, open_key: False},
+          )
+          self.assertEqual(
+            dict(cfg_msg.signals.release.bool_values),
+            {open_key: True, close_key: False},
+          )
+          self.assertNotEmpty(cfg_msg.signals.gripping_indicated.bool_values)
         else:
           # Service configs are google.protobuf.Any textprotos with unpacked [type.googleapis.com/...]
           any_msg = any_pb2.Any()

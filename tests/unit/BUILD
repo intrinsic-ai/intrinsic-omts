@@ -1,7 +1,15 @@
 load("@com_google_protobuf//bazel:py_proto_library.bzl", "py_proto_library")
 load("@intrinsic-core//bazel:python.bzl", "py_test")
+load("//bazel:solution_manifest.bzl", "solution_manifest_only")
 
 package(default_visibility = ["//visibility:public"])
+
+solution_manifest_only(
+    name = "pinch_gripper_service_asset_info",
+    skills = [
+        "@intrinsic-core//intrinsic_hardware/intrinsic/hardware/gripper/service_asset:pinch_gripper_realtime_control_service",
+    ],
+)
 
 # buildifier: disable=LANG_proto_library-colocation
 py_proto_library(
@@ -284,6 +292,7 @@ py_test(
     name = "test_world_configs",
     srcs = ["test_world_configs.py"],
     data = [
+        ":pinch_gripper_service_asset_info",
         "//configs:all_configs",
     ],
     deps = [
@@ -296,7 +305,9 @@ py_test(
         "//third_party/intrinsic_moveit/proto:moveit_planning_service_py_pb2",
         "//tools/world:apply_scene_updates_lib",
         "@com_google_absl_py//absl/testing:absltest",
+        "@com_google_protobuf//:protobuf_python",
         "@intrinsic-core//intrinsic_perception/intrinsic/perception/skills/calibration:sample_calibration_poses_py_pb2",
+        "@intrinsic-core//intrinsic_sdk/intrinsic/assets/build_defs:asset_py_pb2",
         "@intrinsic_apis//intrinsic/assets/services/proto:service_manifest_py_pb2",
         "@intrinsic_apis//intrinsic/icon/server/config:icon_main_config_py_pb2",
         "@intrinsic_apis//intrinsic/perception/proto/v1:camera_config_py_pb2",
