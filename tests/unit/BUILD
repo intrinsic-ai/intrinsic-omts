@@ -375,3 +375,19 @@ py_test(
         "@com_google_absl_py//absl/testing:absltest",
     ],
 )
+
+py_test(
+    name = "test_model_glbs",
+    srcs = ["test_model_glbs.py"],
+    data = [
+        "//models/banana:banana_filegroup",
+        "//models/bracket:bracket_filegroup",
+        "//models/camera_mount:camera_mount_filegroup",
+        "//models/omts_enclosure:omts_enclosure_filegroup",
+        "//models/raw_stock_2x3x5:raw_stock_2x3x5_filegroup",
+        "//models/schunk_egp_64nnb:schunk_egp_64nnb_filegroup",
+    ],
+    deps = [
+        "@com_google_absl_py//absl/testing:absltest",
+    ],
+)
