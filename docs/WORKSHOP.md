@@ -93,11 +93,10 @@ Notice the distinction:
 Register the text-prompted 6-DoF pose estimator for the raw stock block (if you later need to change thresholds or re-register under the same name, uninstall the existing asset first — see Troubleshooting below):
 
 ```bash
-bazel run -c opt @intrinsic-core//intrinsic_perception/intrinsic/perception/service/ioc_train_service/tools:register_using_ioc_train_service -- \
+bazel run -c opt @intrinsic-core//intrinsic_perception/intrinsic/perception/service/tools:register_using_ioc_train_service -- \
   --address="localhost:17080" \
   --scene_object_id="ai.intrinsic.raw_stock_2x3x5" \
   --pose_estimator_id="ai.intrinsic.raw_stock_2x3x5_estimator_text" \
-  --refinement_iters=5 \
   --confidence_threshold=0.05 \
   --visibility_threshold=0.05 \
   --text_prompt="cuboid"
@@ -108,10 +107,10 @@ bazel run -c opt @intrinsic-core//intrinsic_perception/intrinsic/perception/serv
 *(Optional)* Verify pose detection directly against the live simulated camera feed and watch the **`/detections`** image panel in RViz:
 
 ```bash
-bazel run -c opt @intrinsic-core//intrinsic_perception/intrinsic/perception/service/ioc_pose_estimator:run_pose_estimation -- \
+bazel run -c opt @intrinsic-core//intrinsic_perception/intrinsic/perception/service/tools:run_pose_estimation -- \
   --address="localhost:17080" \
   --service_name="nvidia_pose_estimator_service" \
-  --camera_name="orbbec_camera" \
+  --cameras="orbbec_camera:1,4" \
   --pose_estimator_id="ai.intrinsic.raw_stock_2x3x5_estimator_text"
 ```
 
