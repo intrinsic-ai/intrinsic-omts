@@ -69,7 +69,20 @@ class ConfigTest(absltest.TestCase):
       "ai.intrinsic.raw_stock_2x3x5_estimator_text",
     )
     self.assertEqual(config.vision.sensor_ids, (1, 4))
+    self.assertFalse(config.vision.pose_in_root_frame)
     self.assertEqual(config.cycle.workpiece_id, "raw_stock_2x3x5")
+
+  def test_vision_pose_in_root_frame_override(self):
+    raw = yaml.safe_load(
+      pathlib.Path("configs/omts/app_config.yaml").read_text(encoding="utf-8")
+    )
+    raw["vision"]["pose_in_root_frame"] = True
+    with tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False) as tmp:
+      yaml.safe_dump(raw, tmp)
+      tmp_path = tmp.name
+
+    config = load_app_config(tmp_path)
+    self.assertTrue(config.vision.pose_in_root_frame)
 
   def test_load_lab_bb_01_app_config(self):
     config = load_app_config("configs/lab_bb_01/app_config.yaml")

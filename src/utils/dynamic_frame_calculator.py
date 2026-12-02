@@ -31,43 +31,48 @@ def calculate_and_update_dynamic_frames(context: Any, params: Any) -> None:
   Args:
       context: SBL BT PythonScript execution context providing `object_world`.
       params: Dynamic parameters protobuf containing detected pose and frame
-        names. An optional `publish_grasp_frames` field suppresses the grasp
-        frame updates when an external grasp planner owns them; the workpiece
-        pose update and the `min_safe_z` check always run.
+        names. An optional `pose_in_root_frame` field skips multiplying by
+        `root_t_camera` when the pose estimator already returns poses in the
+        `root` frame. An optional `publish_grasp_frames` field suppresses the
+        grasp frame updates when an external grasp planner owns them; the
+        workpiece pose update and the `min_safe_z` check always run.
   """
   world = context.object_world
   parent_obj = getattr(
     world, params.parent_object, getattr(world, "root", None)
   )
 
-  # Resolve camera sensor transform in parent object (root)
-  camera_obj = getattr(world, params.camera_name, None)
-  if camera_obj is None:
-    raise ValueError(
-      f"Camera object '{params.camera_name}' not found in world."
-    )
-
-  camera_sensor_node = (
-    getattr(camera_obj, "sensor", camera_obj) if camera_obj else None
-  )
-  root_t_camera = (
-    world.get_transform(parent_obj, camera_sensor_node)
-    if camera_sensor_node
-    else None
-  )
-
-  # Construct detected pose in camera frame
-  cam_q = data_types.Quaternion(
+  detected_q = data_types.Quaternion(
     [params.ori_x, params.ori_y, params.ori_z, params.ori_w]
   )
-  cam_pose = data_types.Pose3(
-    data_types.Rotation3(cam_q), [params.pos_x, params.pos_y, params.pos_z]
+  detected_pose = data_types.Pose3(
+    data_types.Rotation3(detected_q), [params.pos_x, params.pos_y, params.pos_z]
   )
 
-  if root_t_camera is not None:
-    root_t_target = root_t_camera * cam_pose
+  if getattr(params, "pose_in_root_frame", False) is True:
+    # Some pose estimators return poses already in the root frame.
+    root_t_target = detected_pose
   else:
-    root_t_target = cam_pose
+    # Resolve camera sensor transform in parent object (root)
+    camera_obj = getattr(world, params.camera_name, None)
+    if camera_obj is None:
+      raise ValueError(
+        f"Camera object '{params.camera_name}' not found in world."
+      )
+
+    camera_sensor_node = (
+      getattr(camera_obj, "sensor", camera_obj) if camera_obj else None
+    )
+    root_t_camera = (
+      world.get_transform(parent_obj, camera_sensor_node)
+      if camera_sensor_node
+      else None
+    )
+
+    if root_t_camera is not None:
+      root_t_target = root_t_camera * detected_pose
+    else:
+      root_t_target = detected_pose
 
   target_pos = root_t_target.translation
   target_rot = root_t_target.rotation
