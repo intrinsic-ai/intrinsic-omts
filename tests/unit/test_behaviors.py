@@ -344,6 +344,23 @@ class BehaviorsTest(absltest.TestCase):
 
     self.assertIsNotNone(load_subtree)
     self.assertEqual(len(load_subtree.children), 8)
+    child_names = [c.name for c in load_subtree.children]
+    self.assertLess(
+      child_names.index("Release Part in Vise"),
+      child_names.index("Detach raw_stock_2x3x5 from Gripper"),
+    )
+    self.assertLess(
+      child_names.index("Detach raw_stock_2x3x5 from Gripper"),
+      child_names.index(
+        "Blended Exit from Vise (vise_pre_place -> machine_approach)"
+      ),
+    )
+    self.assertLess(
+      child_names.index(
+        "Blended Exit from Vise (vise_pre_place -> machine_approach)"
+      ),
+      child_names.index("Clamp CNC Vise"),
+    )
     self.assertEqual(self.robot.build_move_blended_cartesian_task.call_count, 2)
     self.robot.build_move_blended_cartesian_task.assert_any_call(
       target_frames=[
@@ -353,7 +370,7 @@ class BehaviorsTest(absltest.TestCase):
         ("root", "vise_place"),
       ],
       motion_type=["ANY", "ANY", "ANY", "LINEAR"],
-      target_frame_offset=((0.0, 0.0, -0.02), (0.0, 0.0, 0.0, 1.0)),
+      target_frame_offset=((0.0, 0.0, -0.035), (0.0, 0.0, 0.0, 1.0)),
       excluded_collision_pairs=[
         ("raw_stock_2x3x5", "schunk_egp_64nnb"),
         ("gripper", "schunk_egp_64nnb"),

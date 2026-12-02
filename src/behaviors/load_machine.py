@@ -42,11 +42,13 @@ def build_load_machine_subtree(
   3. Approach `place_vise_frame` standoff (`LINEAR`) and seat part into vise via
      compliant touchdown along tool +Z (`create_seated_approach_tasks` with
      `config.load_touchdown`).
-  4. If `machine` is provided, clamp CNC vise.
-  5. Open gripper to release part and detach workpiece entity from gripper in
-     the belief world.
-  6. Blended exit (`[preplace_vise_frame, machine_approach_frame]`,
-     `["LINEAR", "ANY"]`) with vise collision exclusions.
+  4. Open gripper to release part, detach workpiece entity from gripper in the
+     belief world, and execute blended exit (`[preplace_vise_frame,
+     machine_approach_frame]`, `["LINEAR", "ANY"]`) with vise collision
+     exclusions.
+  5. If `machine` is provided, clamp CNC vise after the gripper has cleared so
+     the symmetrical jaws self-center the free workpiece without side-loading
+     the arm or locking in perception/pick offsets.
 
   Args:
       robot: Robot controller adapter.
@@ -115,9 +117,6 @@ def build_load_machine_subtree(
     )
   )
 
-  if machine is not None:
-    tasks.append(machine.build_close_vise_task(name="Clamp CNC Vise"))
-
   exit_frames = [
     preplace_vise_frame_name,
     machine_approach_frame_name,
@@ -140,5 +139,8 @@ def build_load_machine_subtree(
       ),
     ]
   )
+
+  if machine is not None:
+    tasks.append(machine.build_close_vise_task(name="Clamp CNC Vise"))
 
   return bt.Sequence(name="2. Load Machine Subtree", children=tasks)

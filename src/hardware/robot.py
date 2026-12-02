@@ -412,11 +412,14 @@ class Robot:
       )
     )
 
+    not_compliant = move_to_contact_pb2.MoveToContactParams.NotCompliant()
     skill_action = self._move_to_contact_skill(
       tool=self.tool_frame_reference,
       fixed_vector=fixed_vector,
       contact_force=float(contact_force_newtons),
       timeout_sec=float(timeout_seconds),
+      no_translational_compliance=not_compliant,
+      no_rotational_compliance=not_compliant,
     )
     return bt.Task(action=skill_action, name=task_name)
 

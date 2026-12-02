@@ -25,8 +25,8 @@ machine:
   vise_object_name: "schunk_egp_64nnb"
   door_open_joints: [0.4]
   door_closed_joints: [0.0]
-  vise_open_joints: [0.013, 0.013]
-  vise_closed_joints: [0.002, 0.002]
+  vise_open_joints: [0.014, 0.014]
+  vise_closed_joints: [0.0028, 0.0028]
   output_block_name: "standard_out"
   input_block_name: "standard_in"
 

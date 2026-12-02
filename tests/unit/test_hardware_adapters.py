@@ -177,6 +177,9 @@ class HardwareAdaptersTest(absltest.TestCase):
       timeout_seconds=15.0,
     )
     self.assertIsInstance(contact_task, bt.Task)
+    contact_kwargs = mock_move_to_contact.call_args.kwargs
+    self.assertIn("no_translational_compliance", contact_kwargs)
+    self.assertIn("no_rotational_compliance", contact_kwargs)
 
     # Attach object to robot
     attach_task = robot.build_attach_object_task("raw_stock_2x3x5")
