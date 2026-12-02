@@ -237,11 +237,10 @@ tools from `@intrinsic-core`:
 # Register the text-prompted pose estimator for the raw stock workpiece
 # (if already registered and changing thresholds, uninstall it first via:
 #  inctl asset uninstall ai.intrinsic.raw_stock_2x3x5_estimator_text --address=localhost:17080):
-bazel run -c opt @intrinsic-core//intrinsic_perception/intrinsic/perception/service/ioc_train_service/tools:register_using_ioc_train_service -- \
+bazel run -c opt @intrinsic-core//intrinsic_perception/intrinsic/perception/service/tools:register_using_ioc_train_service -- \
   --address="localhost:17080" \
   --scene_object_id="ai.intrinsic.raw_stock_2x3x5" \
   --pose_estimator_id="ai.intrinsic.raw_stock_2x3x5_estimator_text" \
-  --refinement_iters=5 \
   --confidence_threshold=0.05 \
   --visibility_threshold=0.05 \
   --text_prompt="cuboid"
@@ -249,10 +248,10 @@ bazel run -c opt @intrinsic-core//intrinsic_perception/intrinsic/perception/serv
 # Optionally verify pose detection directly against the live camera feed
 # (wait 1-2 minutes after recreating the service / registering so model weights
 # finish loading on the GPU, otherwise the service will report unavailable):
-bazel run @intrinsic-core//intrinsic_perception/intrinsic/perception/service/ioc_pose_estimator:run_pose_estimation -- \
+bazel run @intrinsic-core//intrinsic_perception/intrinsic/perception/service/tools:run_pose_estimation -- \
   --address="localhost:17080" \
   --service_name="nvidia_pose_estimator_service" \
-  --camera_name="orbbec_camera" \
+  --cameras="orbbec_camera:1,4" \
   --pose_estimator_id="ai.intrinsic.raw_stock_2x3x5_estimator_text"
 ```
 
