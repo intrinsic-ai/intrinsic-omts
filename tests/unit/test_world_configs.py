@@ -110,10 +110,8 @@ def _textproto_paths() -> list[str]:
   return sorted(glob.glob(_TEXTPROTO_GLOB))
 
 
-def _load_asset_info_descriptor_pool(
-  asset_info_suffix: str,
-) -> descriptor_pool.DescriptorPool:
-  """Loads a FileDescriptorSet from a Bazel-built .asset_info.binpb runfile."""
+def _find_runfile(suffix: str) -> str:
+  """Returns the first runfile path ending with `suffix`."""
   search_roots = [
     r
     for r in (
@@ -128,14 +126,38 @@ def _load_asset_info_descriptor_pool(
     for dirpath, _, filenames in os.walk(root):
       for fname in filenames:
         full_path = os.path.join(dirpath, fname)
-        if full_path.endswith(asset_info_suffix):
-          with open(full_path, "rb") as f:
-            info = asset_pb2.AssetInfo.FromString(f.read())
-          pool = descriptor_pool.DescriptorPool()
-          for file_proto in info.file_descriptor_set.file:
-            pool.Add(file_proto)
-          return pool
-  raise FileNotFoundError(f"Could not find runfile '{asset_info_suffix}'.")
+        if full_path.endswith(suffix):
+          return full_path
+  raise FileNotFoundError(f"Could not find runfile '{suffix}'.")
+
+
+def _load_asset_info_descriptor_pool(
+  asset_info_suffix: str,
+) -> descriptor_pool.DescriptorPool:
+  """Loads a FileDescriptorSet from a Bazel-built .asset_info.binpb runfile."""
+  with open(_find_runfile(asset_info_suffix), "rb") as f:
+    info = asset_pb2.AssetInfo.FromString(f.read())
+  pool = descriptor_pool.DescriptorPool()
+  for file_proto in info.file_descriptor_set.file:
+    pool.Add(file_proto)
+  return pool
+
+
+def _icon_digital_input_export_names(icon_config_path: str) -> set[str]:
+  """Extracts all exported `digital_inputs` block names from an ICON config."""
+  with open(icon_config_path, encoding="utf-8") as f:
+    any_msg = text_format.Parse(f.read(), any_pb2.Any())
+  icon_cfg = icon_main_config_pb2.IconMainConfig()
+  if not any_msg.Unpack(icon_cfg):
+    raise AssertionError(
+      f"Failed to unpack IconMainConfig from {icon_config_path}"
+    )
+  exports: set[str] = set()
+  for part in icon_cfg.realtime_control_config.parts_by_name.values():
+    adio_cfg = hal_adio_part_config_pb2.HalADIOPartConfig()
+    if part.config.Unpack(adio_cfg):
+      exports.update(inp.export_name for inp in adio_cfg.digital_inputs)
+  return exports
 
 
 def _load_updates_proto(
@@ -331,6 +353,90 @@ class WorldUpdateConfigsTest(absltest.TestCase):
       for angle in wp.joint_position.joints:
         self.assertTrue(math.isfinite(angle))
 
+  def _assert_schunk_vise_config(self, path: str, contents: str) -> None:
+    pool = _load_asset_info_descriptor_pool(
+      "pinch_gripper_realtime_control_service.asset_info.binpb"
+    )
+    any_desc = pool.FindMessageTypeByName("google.protobuf.Any")
+    any_msg = message_factory.GetMessageClass(any_desc)()
+    text_format.Parse(contents, any_msg, descriptor_pool=pool)
+    self.assertTrue(any_msg.type_url, f"{path} produced empty type_url")
+    self.assertTrue(any_msg.value, f"{path} produced empty serialized payload")
+
+    cfg_desc = pool.FindMessageTypeByName(
+      "intrinsic_proto.gripper_service.PinchGripperRealtimeControlServiceConfig"
+    )
+    cfg_msg = message_factory.GetMessageClass(cfg_desc)()
+    self.assertTrue(any_msg.Unpack(cfg_msg))
+    self.assertTrue(cfg_msg.service_instance_name)
+    self.assertTrue(cfg_msg.is_default_closed)
+
+    cell_dir = os.path.dirname(path)
+    app_cfg = load_app_config(os.path.join(cell_dir, "app_config.yaml"))
+    self.assertIsNotNone(app_cfg.machine)
+    assert app_cfg.machine is not None
+    block = app_cfg.machine.output_block_name
+    close_key = f"{block}.{app_cfg.machine.vise_close_pin}"
+    open_key = f"{block}.{app_cfg.machine.vise_open_pin}"
+    self.assertEqual(
+      dict(cfg_msg.signals.grasp.bool_values),
+      {close_key: True, open_key: False},
+    )
+    self.assertEqual(
+      dict(cfg_msg.signals.release.bool_values),
+      {open_key: True, close_key: False},
+    )
+
+    gripping_signals = dict(cfg_msg.signals.gripping_indicated.bool_values)
+    self.assertNotEmpty(gripping_signals)
+    digital_input_blocks = _icon_digital_input_export_names(
+      os.path.join(cell_dir, "icon_config.textproto")
+    )
+    for signal_key, expected_state in gripping_signals.items():
+      signal_block, _, _ = signal_key.partition(".")
+      self.assertIn(
+        signal_block,
+        digital_input_blocks,
+        f"gripping_indicated key '{signal_key}' must reference an exported "
+        f"digital_inputs block in icon_config.textproto ({digital_input_blocks})",
+      )
+      self.assertTrue(expected_state)
+
+  def _assert_any_service_config(self, path: str, contents: str) -> None:
+    any_msg = any_pb2.Any()
+    text_format.Parse(contents, any_msg)
+    self.assertTrue(any_msg.type_url, f"{path} produced empty type_url")
+    self.assertTrue(any_msg.value, f"{path} produced empty serialized payload")
+
+    if path.endswith("icon_config.textproto"):
+      icon_cfg = icon_main_config_pb2.IconMainConfig()
+      self.assertTrue(any_msg.Unpack(icon_cfg))
+      self.assertGreater(icon_cfg.control_frequency_hz, 0)
+      self.assertIn("arm", icon_cfg.realtime_control_config.parts_by_name)
+    elif path.endswith("ur_module_config.textproto"):
+      hw_cfg = hardware_module_config_pb2.HardwareModuleConfig()
+      self.assertTrue(any_msg.Unpack(hw_cfg))
+      ur_cfg = ur_module_config_pb2.UniversalRobotsModuleConfig()
+      self.assertTrue(hw_cfg.module_config.Unpack(ur_cfg))
+      self.assertTrue(ur_cfg.robot_ip)
+    elif path.endswith("gemini_device_config.textproto"):
+      cam_cfg = camera_config_pb2.CameraConfig()
+      self.assertTrue(any_msg.Unpack(cam_cfg))
+      self.assertEqual(cam_cfg.identifier.ros.driver_type, "orbbec")
+    elif path.endswith("moveit_planning_service_config.textproto"):
+      moveit_cfg = moveit_planning_service_pb2.MoveItPlanningServiceConfig()
+      self.assertTrue(any_msg.Unpack(moveit_cfg))
+      self.assertIn(
+        "svc.cluster.local", moveit_cfg.intrinsic_core_ingress_address
+      )
+      self.assertIn("svc.cluster.local", moveit_cfg.zenoh_router_address)
+      self.assertEqual(moveit_cfg.robot_base_frame_id, "ur_module/base_link")
+      self.assertFalse(moveit_cfg.use_mock_hardware)
+      if "/lab_bb_01/" in path:
+        self.assertEqual(moveit_cfg.robot_config, "lab_bb_01")
+    else:
+      self.fail(f"Unhandled .textproto config file: {path}")
+
   def test_every_textproto_service_config_and_manifest_parses(self):
     """Validates all checked-in .textproto service configs and manifests against their proto schemas."""
     textproto_files = _textproto_paths()
@@ -347,81 +453,9 @@ class WorldUpdateConfigsTest(absltest.TestCase):
           self.assertTrue(manifest.metadata.id.package)
           self.assertTrue(manifest.metadata.id.name)
         elif path.endswith("schunk_vise_config.textproto"):
-          pool = _load_asset_info_descriptor_pool(
-            "pinch_gripper_realtime_control_service.asset_info.binpb"
-          )
-          any_desc = pool.FindMessageTypeByName("google.protobuf.Any")
-          any_cls = message_factory.GetMessageClass(any_desc)
-          any_msg = any_cls()
-          text_format.Parse(contents, any_msg, descriptor_pool=pool)
-          self.assertTrue(any_msg.type_url, f"{path} produced empty type_url")
-          self.assertTrue(
-            any_msg.value, f"{path} produced empty serialized payload"
-          )
-          cfg_desc = pool.FindMessageTypeByName(
-            "intrinsic_proto.gripper_service."
-            "PinchGripperRealtimeControlServiceConfig"
-          )
-          cfg_msg = message_factory.GetMessageClass(cfg_desc)()
-          self.assertTrue(any_msg.Unpack(cfg_msg))
-          self.assertTrue(cfg_msg.service_instance_name)
-          self.assertTrue(cfg_msg.is_default_closed)
-          app_cfg = load_app_config("configs/omts/app_config.yaml")
-          self.assertIsNotNone(app_cfg.machine)
-          assert app_cfg.machine is not None
-          block = app_cfg.machine.output_block_name
-          close_key = f"{block}.{app_cfg.machine.vise_close_pin}"
-          open_key = f"{block}.{app_cfg.machine.vise_open_pin}"
-          self.assertEqual(
-            dict(cfg_msg.signals.grasp.bool_values),
-            {close_key: True, open_key: False},
-          )
-          self.assertEqual(
-            dict(cfg_msg.signals.release.bool_values),
-            {open_key: True, close_key: False},
-          )
-          self.assertNotEmpty(cfg_msg.signals.gripping_indicated.bool_values)
+          self._assert_schunk_vise_config(path, contents)
         else:
-          # Service configs are google.protobuf.Any textprotos with unpacked [type.googleapis.com/...]
-          any_msg = any_pb2.Any()
-          text_format.Parse(contents, any_msg)
-          self.assertTrue(any_msg.type_url, f"{path} produced empty type_url")
-          self.assertTrue(
-            any_msg.value, f"{path} produced empty serialized payload"
-          )
-
-          if path.endswith("icon_config.textproto"):
-            icon_cfg = icon_main_config_pb2.IconMainConfig()
-            self.assertTrue(any_msg.Unpack(icon_cfg))
-            self.assertGreater(icon_cfg.control_frequency_hz, 0)
-            self.assertIn("arm", icon_cfg.realtime_control_config.parts_by_name)
-          elif path.endswith("ur_module_config.textproto"):
-            hw_cfg = hardware_module_config_pb2.HardwareModuleConfig()
-            self.assertTrue(any_msg.Unpack(hw_cfg))
-            ur_cfg = ur_module_config_pb2.UniversalRobotsModuleConfig()
-            self.assertTrue(hw_cfg.module_config.Unpack(ur_cfg))
-            self.assertTrue(ur_cfg.robot_ip)
-          elif path.endswith("gemini_device_config.textproto"):
-            cam_cfg = camera_config_pb2.CameraConfig()
-            self.assertTrue(any_msg.Unpack(cam_cfg))
-            self.assertEqual(cam_cfg.identifier.ros.driver_type, "orbbec")
-          elif path.endswith("moveit_planning_service_config.textproto"):
-            moveit_cfg = (
-              moveit_planning_service_pb2.MoveItPlanningServiceConfig()
-            )
-            self.assertTrue(any_msg.Unpack(moveit_cfg))
-            self.assertIn(
-              "svc.cluster.local", moveit_cfg.intrinsic_core_ingress_address
-            )
-            self.assertIn("svc.cluster.local", moveit_cfg.zenoh_router_address)
-            self.assertEqual(
-              moveit_cfg.robot_base_frame_id, "ur_module/base_link"
-            )
-            self.assertFalse(moveit_cfg.use_mock_hardware)
-            if "/lab_bb_01/" in path:
-              self.assertEqual(moveit_cfg.robot_config, "lab_bb_01")
-          else:
-            self.fail(f"Unhandled .textproto config file: {path}")
+          self._assert_any_service_config(path, contents)
 
 
 if __name__ == "__main__":

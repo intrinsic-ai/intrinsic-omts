@@ -92,6 +92,7 @@ def build_machine_tending_behavior_tree(
     gripper=gripper,
     machine=machine,
     config=config,
+    grasp_planner=grasp_planner,
   )
 
   machining_subtree = build_machining_handshake_subtree(

@@ -167,11 +167,13 @@ def create_compliant_touchdown_task(
   `ActionId.TARE` executes in free space—between failed attempts). When
   `post_touchdown_task` is provided (e.g., a relative linear retract to relieve
   palm contact force), it is sequenced after `move_to_contact` inside the
-  primary branch so that it only executes after a real compliant contact and
-  never lifts the gripper away from `fallback_task`. When `fallback_task` is
-  provided, the node is wrapped in `bt.Fallback` so that if all
-  `move_to_contact` attempts time out in simulation, execution falls back
-  cleanly to `fallback_task` to complete the machine tending cycle.
+  When `post_touchdown_task` is provided alongside `fallback_task`, the node
+  uses `bt.Branch` with `bt.SubTreeCondition` on the contact node so that
+  `post_touchdown_task` runs only after a real compliant contact succeeds (its
+  failure propagates directly rather than triggering `fallback_task`), while
+  exhausted contact retries execute `fallback_task` without running
+  `post_touchdown_task`. When only `fallback_task` is provided, the node is
+  wrapped in `bt.Fallback`.
 
   Args:
       robot: Robot controller adapter.
@@ -185,14 +187,13 @@ def create_compliant_touchdown_task(
       recovery_task: Optional recovery `bt.Node` executed between retry
         attempts (e.g., linear move back to the unloaded standoff pose).
       post_touchdown_task: Optional `bt.Node` executed immediately after
-        `move_to_contact` succeeds on the primary branch (skipped when
-        `fallback_task` runs).
-      fallback_task: Optional fallback `bt.Node` executed via `bt.Fallback` if
+        `move_to_contact` succeeds (skipped when `fallback_task` runs).
+      fallback_task: Optional fallback `bt.Node` executed if
         `move_to_contact` exhausts all retry attempts.
 
   Returns:
-      Configured SBL Behavior Tree node (`bt.Fallback`, `bt.Sequence`,
-      `bt.Retry`, or `bt.Task`).
+      Configured SBL Behavior Tree node (`bt.Branch`, `bt.Fallback`,
+      `bt.Sequence`, `bt.Retry`, or `bt.Task`).
   """
   if touchdown is not None:
     direction = touchdown.direction
@@ -218,12 +219,16 @@ def create_compliant_touchdown_task(
       recovery=recovery_task,
       name=retry_name,
     )
-  if post_touchdown_task is not None:
-    seq_name = (
-      f"{base_name} & Retract" if fallback_task is not None else base_name
+  if post_touchdown_task is not None and fallback_task is not None:
+    return bt.Branch(
+      if_condition=bt.SubTreeCondition(primary_node),
+      then_child=post_touchdown_task,
+      else_child=fallback_task,
+      name=base_name,
     )
-    primary_node = bt.Sequence(
-      name=seq_name,
+  if post_touchdown_task is not None:
+    return bt.Sequence(
+      name=base_name,
       children=[primary_node, post_touchdown_task],
     )
   if fallback_task is not None:
@@ -283,16 +288,20 @@ def create_seated_approach_tasks(
 ) -> list[bt.Node]:
   """Builds a standoff approach, resilient compliant touchdown, and optional lift.
 
-  Wraps the compliant `move_to_contact` touchdown in a `bt.Fallback` +
-  `bt.Retry` structure:
-  1. Primary branch (`bt.Retry`, `max_tries=touchdown_max_tries`): Executes
+  Wraps the compliant `move_to_contact` touchdown with retry and fallback:
+  1. Primary contact (`bt.Retry`, `max_tries=touchdown_max_tries`): Executes
      `move_to_contact` along `+Z` tool. If an attempt fails (such as Gazebo's
      `STABILIZE` timeout `"Stabilize action timed out without making contact."`),
      the retry `recovery` node moves linearly back to the unloaded standoff pose
      (`-touchdown.standoff_m`) so the F/T sensor is tared in free space before
-     retrying `move_to_contact`.
-  2. Fallback branch (`bt.Fallback`): If `move_to_contact` still times out after
-     all retry attempts in simulation, executes a linear Cartesian move to the
+     retrying `move_to_contact`. When `touchdown.retract_after_m > 0.0`, the
+     node uses `bt.Branch` (`bt.SubTreeCondition` on the retry node) so the
+     relative linear `-Z` retract runs immediately after contact succeeds (its
+     failure propagates rather than triggering fallback) and is skipped when
+     the fallback runs.
+  2. Fallback branch (`bt.Branch` else child when `retract_after_m > 0.0`, or
+     `bt.Fallback` otherwise): If `move_to_contact` still times out after all
+     retry attempts in simulation, executes a linear Cartesian move to the
      seated contact pose on `parent/frame_name` so the cycle can recover and
      proceed reliably.
 

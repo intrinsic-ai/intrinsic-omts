@@ -27,6 +27,11 @@
       bool_values { key: "standard_out.4" value: true }
       bool_values { key: "standard_out.5" value: false }
     }
+    # The cell has no physical jaw-closed limit sensor wired on standard_in,
+    # and PinchGripperRealtimeControlService (GripperConfigIsValid) requires a
+    # non-empty gripping_indicated map. This echoes the close output bit and
+    # does not verify physical jaw closure; re-map to standard_in.<pin> if a
+    # clamp pressure/limit sensor is installed.
     gripping_indicated {
       bool_values { key: "standard_out_status.5" value: true }
     }

@@ -378,9 +378,72 @@ class BehaviorsTest(absltest.TestCase):
       ],
       name="Load Vise: Blended Approach to Standoff (root/vise_place)",
     )
+    self.robot.build_move_cartesian_task.assert_any_call(
+      target_frame_name="vise_place",
+      target_object_name="root",
+      motion_type="LINEAR",
+      allow_tool_z_rotation=False,
+      cone_opening_half_angle=0.0,
+      moving_frame_offset=None,
+      target_frame_offset=((0.0, 0.0, -0.015), (0.0, 0.0, 0.0, 1.0)),
+      excluded_collision_pairs=[
+        ("raw_stock_2x3x5", "schunk_egp_64nnb"),
+        ("gripper", "schunk_egp_64nnb"),
+        ("gripper", "raw_stock_2x3x5"),
+      ],
+      name="Load Vise: Fallback Linear Seat (root/vise_place)",
+    )
     self.robot.build_detach_object_task.assert_called_once_with(
       object_name="raw_stock_2x3x5",
       name="Detach raw_stock_2x3x5 from Gripper",
+    )
+
+  def test_build_load_machine_subtree_exact_contact_planner_strips_retract_lift(
+    self,
+  ):
+    planner = _FakeGraspPlanner()
+    planner.uses_contact_touchdown = False
+    build_load_machine_subtree(
+      robot=self.robot,
+      gripper=self.gripper,
+      machine=self.machine,
+      config=self.config,
+      grasp_planner=planner,
+    )
+    expected_standoff = -float(self.config.cycle.standoff_distance_meters)
+    self.robot.build_move_blended_cartesian_task.assert_any_call(
+      target_frames=[
+        ("root", "transit"),
+        ("root", "machine_approach"),
+        ("root", "vise_pre_place"),
+        ("root", "vise_place"),
+      ],
+      motion_type=["ANY", "ANY", "ANY", "LINEAR"],
+      target_frame_offset=(
+        (0.0, 0.0, expected_standoff),
+        (0.0, 0.0, 0.0, 1.0),
+      ),
+      excluded_collision_pairs=[
+        ("raw_stock_2x3x5", "schunk_egp_64nnb"),
+        ("gripper", "schunk_egp_64nnb"),
+        ("gripper", "raw_stock_2x3x5"),
+      ],
+      name="Load Vise: Blended Approach to Standoff (root/vise_place)",
+    )
+    self.robot.build_move_cartesian_task.assert_any_call(
+      target_frame_name="vise_place",
+      target_object_name="root",
+      motion_type="LINEAR",
+      allow_tool_z_rotation=False,
+      cone_opening_half_angle=0.0,
+      moving_frame_offset=None,
+      target_frame_offset=None,
+      excluded_collision_pairs=[
+        ("raw_stock_2x3x5", "schunk_egp_64nnb"),
+        ("gripper", "schunk_egp_64nnb"),
+        ("gripper", "raw_stock_2x3x5"),
+      ],
+      name="Load Vise: Fallback Linear Seat (root/vise_place)",
     )
 
   def test_build_machining_handshake_subtree_steps(self):
@@ -617,17 +680,14 @@ class BehaviorsTest(absltest.TestCase):
       approach_node.name,
       "Infeed Pick: Linear Approach to Standoff (root/grasp)",
     )
-    self.assertIsInstance(touchdown_node, bt.Fallback)
+    self.assertIsInstance(touchdown_node, bt.Branch)
     self.assertEqual(
       touchdown_node.name, "Infeed Pick: Compliant Touchdown (+Z Tool)"
     )
-    self.assertLen(touchdown_node.tries, 2)
-
-    primary_branch = touchdown_node.tries[0].node
-    fallback_node = touchdown_node.tries[1].node
-    self.assertIsInstance(primary_branch, bt.Sequence)
-    self.assertLen(primary_branch.children, 2)
-    retry_node, retract_node = primary_branch.children
+    self.assertIsInstance(touchdown_node.if_condition, bt.SubTreeCondition)
+    retry_node = touchdown_node.if_condition.tree.root
+    retract_node = touchdown_node.then_child
+    fallback_node = touchdown_node.else_child
     self.assertIsInstance(retry_node, bt.Retry)
     self.assertEqual(retry_node.max_tries, 2)
     self.assertEqual(
@@ -654,6 +714,26 @@ class BehaviorsTest(absltest.TestCase):
       task_name="Direct Touchdown",
     )
     self.assertEqual(direct_task.name, "Direct Touchdown")
+
+    post_task = bt.Task(
+      action=bt.PythonScript(function_body="pass"),
+      name="Direct Retract",
+    )
+    no_fallback_seq = create_compliant_touchdown_task(
+      robot=self.robot,
+      touchdown=self.config.pick_touchdown,
+      task_name="Touchdown No Fallback",
+      max_tries=2,
+      post_touchdown_task=post_task,
+    )
+    self.assertIsInstance(no_fallback_seq, bt.Sequence)
+    self.assertEqual(no_fallback_seq.name, "Touchdown No Fallback")
+    self.assertLen(no_fallback_seq.children, 2)
+    self.assertIsInstance(no_fallback_seq.children[0], bt.Retry)
+    self.assertEqual(
+      no_fallback_seq.children[0].name, "Touchdown No Fallback (Retry)"
+    )
+    self.assertEqual(no_fallback_seq.children[1].name, "Direct Retract")
 
   def test_build_master_behavior_tree_without_cnc_machine(self):
     lab_config = load_app_config("configs/lab_bb_01/app_config.yaml")
@@ -1323,6 +1403,10 @@ def _iter_tree_nodes(
     if node.retry.HasField("recovery"):
       nodes.extend(_iter_tree_nodes(node.retry.recovery))
   if node.HasField("branch"):
+    if node.branch.HasField("if"):
+      cond = getattr(node.branch, "if")
+      if cond.HasField("behavior_tree") and cond.behavior_tree.HasField("root"):
+        nodes.extend(_iter_tree_nodes(cond.behavior_tree.root))
     if node.branch.HasField("then"):
       nodes.extend(_iter_tree_nodes(node.branch.then))
     if node.branch.HasField("else"):

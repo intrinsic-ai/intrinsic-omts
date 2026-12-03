@@ -71,6 +71,20 @@ class ConfigTest(absltest.TestCase):
     self.assertEqual(config.vision.sensor_ids, (1, 4))
     self.assertEqual(config.cycle.workpiece_id, "raw_stock_2x3x5")
 
+  def test_load_touchdown_combines_standoff_and_retract(self):
+    config = load_app_config("configs/omts/app_config.yaml")
+    touchdown = config.load_touchdown
+    self.assertAlmostEqual(
+      touchdown.standoff_m,
+      config.cycle.standoff_distance_meters
+      + config.cycle.retract_distance_meters,
+    )
+    self.assertEqual(touchdown.force_n, config.cycle.load_seat_force_newtons)
+    self.assertEqual(
+      touchdown.timeout_s, config.cycle.touchdown_timeout_seconds
+    )
+    self.assertEqual(touchdown.retract_after_m, 0.0)
+
   def test_load_lab_bb_01_app_config(self):
     config = load_app_config("configs/lab_bb_01/app_config.yaml")
     self.assertIsInstance(config, AppConfig)
