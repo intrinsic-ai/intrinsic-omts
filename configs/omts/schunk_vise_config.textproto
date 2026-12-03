@@ -17,6 +17,8 @@
 
 [type.googleapis.com/intrinsic_proto.gripper_service.PinchGripperRealtimeControlServiceConfig] {
   service_instance_name: "icon"
+  # Kinematic convention (not initial state): true means the vise is closed at
+  # the SDF lower joint limit (0.0028 m) and open at the upper limit (0.014 m).
   is_default_closed: true
   signals {
     grasp {

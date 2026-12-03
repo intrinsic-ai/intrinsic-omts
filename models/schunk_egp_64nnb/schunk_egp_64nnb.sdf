@@ -83,6 +83,11 @@ limitations under the License.
       <pose relative_to="jaw_l_link_joint_prismatic"/>
       <inertial>
         <pose>-0.005 0.004 0.112 0.0 0.0 0.0</pose>
+        <!-- Gazebo's pid_joint_util scales prismatic PID gains with link mass
+             (kp = 225 * mass, kd = 30 * mass). Inflating jaw mass to 15 kg
+             yields kp = 3375 N/m, kd = 450 so the jaws can overcome vise-bed
+             friction and symmetrically self-center the 1 kg stock; base_link is
+             static/welded to world so this does not affect arm dynamics. -->
         <mass>15.0</mass>
         <inertia>
           <ixx>0.01</ixx>
@@ -139,6 +144,7 @@ limitations under the License.
       <pose relative_to="jaw_r_link_joint_prismatic"/>
       <inertial>
         <pose>0.005 -0.004 0.112 0.0 0.0 0.0</pose>
+        <!-- Mirrors jaw_l_link mass for symmetric Gazebo PID clamping gains. -->
         <mass>15.0</mass>
         <inertia>
           <ixx>0.01</ixx>

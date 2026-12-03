@@ -166,14 +166,14 @@ def create_compliant_touchdown_task(
   (running `recovery_task`—such as re-approaching the unloaded standoff pose so
   `ActionId.TARE` executes in free space—between failed attempts). When
   `post_touchdown_task` is provided (e.g., a relative linear retract to relieve
-  palm contact force), it is sequenced after `move_to_contact` inside the
-  When `post_touchdown_task` is provided alongside `fallback_task`, the node
-  uses `bt.Branch` with `bt.SubTreeCondition` on the contact node so that
-  `post_touchdown_task` runs only after a real compliant contact succeeds (its
-  failure propagates directly rather than triggering `fallback_task`), while
-  exhausted contact retries execute `fallback_task` without running
-  `post_touchdown_task`. When only `fallback_task` is provided, the node is
-  wrapped in `bt.Fallback`.
+  palm contact force) without `fallback_task`, it is sequenced after
+  `move_to_contact` in a `bt.Sequence`. When `post_touchdown_task` is provided
+  alongside `fallback_task`, the node uses `bt.Branch` with
+  `bt.SubTreeCondition` on the contact node so that `post_touchdown_task` runs
+  only after a real compliant contact succeeds (its failure propagates directly
+  rather than triggering `fallback_task`), while exhausted contact retries
+  execute `fallback_task` without running `post_touchdown_task`. When only
+  `fallback_task` is provided, the node is wrapped in `bt.Fallback`.
 
   Args:
       robot: Robot controller adapter.
