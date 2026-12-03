@@ -70,6 +70,7 @@ _OMTS_SKILL_ASSETS = [
     "@intrinsic-core//intrinsic_motion_planning/intrinsic/motion_planning/skills:clear_motion_planner_service_cache_skill",
     "@intrinsic-core//intrinsic_motion_planning/intrinsic/motion_planning/skills:move_robot_skill",
     "@intrinsic-core//intrinsic_motion_planning/intrinsic/motion_planning/skills:preplan_motion_skill",
+    "@intrinsic-core//intrinsic/manipulation/skills:control_pinch_gripper_skill",
     "@intrinsic-core//intrinsic/manipulation/skills/force:move_to_contact_skill",
     "@intrinsic-core//intrinsic/skills/apps:attach_object_to_robot_skill",
     "@intrinsic-core//intrinsic/skills/apps:detach_object_skill",
@@ -417,4 +418,5 @@ intrinsic_asset_instance(
     name = "schunk_egp_64nnb",
     asset = "ai.intrinsic.schunk_egp_64nnb",
     instance_name = "schunk_egp_64nnb",
+    service_config = "//configs:omts/schunk_vise_config.textproto",
 )

@@ -66,30 +66,53 @@ def object_exists_in_world(solution: Any, object_name: str | None) -> bool:
   return hasattr(world, object_name)
 
 
-def resolve_adio_resource(solution: Any, device_name: str | None) -> Any | None:
-  """Resolves an optional ADIO device resource handle if present and compatible."""
+def _lookup_resource_handle(
+  solution: Any, device_name: str | None
+) -> Any | None:
+  """Looks up a resource handle by name on `solution.resources`."""
   if not device_name:
     return None
   resources = getattr(solution, "resources", None)
   if resources is None:
     return None
-  handle: Any = None
   if isinstance(resources, dict):
-    handle = resources.get(device_name)
-  else:
+    return resources.get(device_name)
+  try:
+    return resources[device_name]
+  except (KeyError, TypeError):
     try:
-      handle = resources[device_name]
-    except (KeyError, TypeError):
-      try:
-        handle = getattr(resources, device_name)
-      except (KeyError, AttributeError):
-        handle = None
+      return getattr(resources, device_name)
+    except (KeyError, AttributeError):
+      return None
+
+
+def resolve_adio_resource(solution: Any, device_name: str | None) -> Any | None:
+  """Resolves an optional ADIO device resource handle if present and compatible."""
+  handle = _lookup_resource_handle(solution, device_name)
   if handle is None:
     return None
   resource_types = getattr(handle, "types", None)
   if (
     isinstance(resource_types, (list, tuple, set))
     and "Icon2AdioPart" not in resource_types
+  ):
+    return None
+  return handle
+
+
+def resolve_pinch_gripper_resource(
+  solution: Any, device_name: str | None
+) -> Any | None:
+  """Resolves a PinchGripper resource handle if present and compatible."""
+  handle = _lookup_resource_handle(solution, device_name)
+  if handle is None:
+    return None
+  resource_types = getattr(handle, "types", None)
+  if not isinstance(resource_types, (list, tuple, set)):
+    return None
+  if (
+    "intrinsic_proto.eoat.PinchGripper" not in resource_types
+    and "grpc://intrinsic_proto.eoat.PinchGripper" not in resource_types
   ):
     return None
   return handle

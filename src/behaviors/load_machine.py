@@ -14,6 +14,8 @@
 
 """CNC machine loading and fixturing subtree."""
 
+import dataclasses
+
 from intrinsic.solutions import behavior_tree as bt
 
 from src.behaviors.motions import (
@@ -21,6 +23,7 @@ from src.behaviors.motions import (
   create_seated_approach_tasks,
 )
 from src.core.config import AppConfig
+from src.hardware.grasping import GraspPlannerInterface, plans_exact_contacts
 from src.hardware.gripper import GripperInterface
 from src.hardware.machine import CncMachineInterface
 from src.hardware.robot import Robot
@@ -31,6 +34,7 @@ def build_load_machine_subtree(
   gripper: GripperInterface,
   machine: CncMachineInterface | None,
   config: AppConfig,
+  grasp_planner: GraspPlannerInterface | None = None,
 ) -> bt.Node:
   """Builds the Behavior Tree subtree for loading raw stock into the CNC machine.
 
@@ -41,18 +45,24 @@ def build_load_machine_subtree(
      collision exclusions.
   3. Approach `place_vise_frame` standoff (`LINEAR`) and seat part into vise via
      compliant touchdown along tool +Z (`create_seated_approach_tasks` with
-     `config.load_touchdown`).
-  4. If `machine` is provided, clamp CNC vise.
-  5. Open gripper to release part and detach workpiece entity from gripper in
-     the belief world.
-  6. Blended exit (`[preplace_vise_frame, machine_approach_frame]`,
-     `["LINEAR", "ANY"]`) with vise collision exclusions.
+     `config.load_touchdown`, stripping the pre-close pick retract offset when
+     `grasp_planner` plans exact contacts).
+  4. Open gripper to release part, detach workpiece entity from gripper in the
+     belief world, and execute blended exit (`[preplace_vise_frame,
+     machine_approach_frame]`, `["LINEAR", "ANY"]`) with vise collision
+     exclusions.
+  5. If `machine` is provided, clamp CNC vise after the gripper has cleared so
+     the symmetrical jaws self-center the free workpiece without side-loading
+     the arm or locking in perception/pick offsets.
 
   Args:
       robot: Robot controller adapter.
       gripper: End-effector gripper adapter.
       machine: Optional CNC machine adapter (`None` when cell has no CNC).
       config: Validated application configuration dataclass.
+      grasp_planner: Optional grasp planner active for the cycle. Exact-contact
+        mesh planners skip the pre-close pick retract, so `load_touchdown`
+        uses only `standoff_distance_meters` without a fallback seat lift.
 
   Returns:
       Behavior tree sequence executing machine loading and fixturing.
@@ -101,12 +111,20 @@ def build_load_machine_subtree(
       ]
     )
 
+  touchdown = config.load_touchdown
+  if plans_exact_contacts(grasp_planner):
+    # Mesh picks close at the planned pose without the pre-close pick retract,
+    # so loading needs no extra standoff or fallback lift.
+    touchdown = dataclasses.replace(
+      touchdown, standoff_m=config.cycle.standoff_distance_meters
+    )
+
   tasks.extend(
     create_seated_approach_tasks(
       robot=robot,
       frame_name=place_vise_frame_name,
       parent_object=parent_object,
-      touchdown=config.load_touchdown,
+      touchdown=touchdown,
       config=config,
       label="Load Vise",
       approach_frames=entry_frames,
@@ -114,9 +132,6 @@ def build_load_machine_subtree(
       excluded_collision_pairs=vise_collision_pairs,
     )
   )
-
-  if machine is not None:
-    tasks.append(machine.build_close_vise_task(name="Clamp CNC Vise"))
 
   exit_frames = [
     preplace_vise_frame_name,
@@ -140,5 +155,8 @@ def build_load_machine_subtree(
       ),
     ]
   )
+
+  if machine is not None:
+    tasks.append(machine.build_close_vise_task(name="Clamp CNC Vise"))
 
   return bt.Sequence(name="2. Load Machine Subtree", children=tasks)

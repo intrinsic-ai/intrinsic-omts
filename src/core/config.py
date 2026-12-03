@@ -402,7 +402,9 @@ class AppConfig:
     """Returns compliant touchdown parameters for seating into the CNC vise."""
     return Touchdown(
       force_n=self.cycle.load_seat_force_newtons,
-      standoff_m=self.cycle.standoff_distance_meters,
+      standoff_m=(
+        self.cycle.standoff_distance_meters + self.cycle.retract_distance_meters
+      ),
       timeout_s=self.cycle.touchdown_timeout_seconds,
       retract_after_m=0.0,
     )

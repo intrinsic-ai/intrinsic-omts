@@ -1,13 +1,31 @@
-# proto-file: intrinsic/assets/scene_objects/proto/scene_object_manifest.proto
-# proto-message: intrinsic_proto.scene_objects.SceneObjectManifest
+# proto-file: intrinsic/assets/hardware_devices/proto/v1/hardware_device_manifest.proto
+# proto-message: intrinsic_proto.hardware_devices.v1.HardwareDeviceManifest
 
 metadata {
   id {
-    name: "schunk_egp_64nnb"
     package: "ai.intrinsic"
+    name: "schunk_egp_64nnb"
   }
   vendor {
-    display_name: "intrinsic"
+    display_name: "Intrinsic"
   }
-  display_name: "schunk_egp_64nnb"
+  documentation {
+    description: "Schunk EGP 64-N-N-B CNC vise actuated via ICON digital I/O."
+  }
+  display_name: "Schunk EGP 64-N-N-B Vise"
+  asset_tags: ASSET_TAG_GRIPPER
+}
+graph {
+  nodes {
+    key: "scene_object"
+    value {
+      asset: "ai.intrinsic.schunk_egp_64nnb_scene_object"
+    }
+  }
+  nodes {
+    key: "service"
+    value {
+      asset: "ai.intrinsic.pinch_gripper_realtime_control_service"
+    }
+  }
 }

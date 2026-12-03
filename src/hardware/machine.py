@@ -18,6 +18,7 @@ import abc
 from collections.abc import Sequence
 from typing import Any
 
+from intrinsic.hardware.gripper.eoat import eoat_service_pb2
 from intrinsic.solutions import behavior_tree as bt
 from intrinsic.world.proto import (
   object_world_refs_pb2,
@@ -25,8 +26,14 @@ from intrinsic.world.proto import (
 )
 
 from src.core.config import MachineConfig
-from src.utils.math_utils import object_exists_in_world, resolve_adio_resource
+from src.utils.math_utils import (
+  object_exists_in_world,
+  resolve_adio_resource,
+  resolve_pinch_gripper_resource,
+)
 from src.utils.script_utils import create_dwell_task
+
+_VISE_SETTLE_TIME_SEC = 1.0
 
 
 class CncMachineInterface(abc.ABC):
@@ -106,6 +113,9 @@ class DioCncMachine(CncMachineInterface):
     )
     self._update_world_skill = getattr(
       solution.skills.ai.intrinsic, "update_world", None
+    )
+    self._control_pinch_gripper_skill = getattr(
+      solution.skills.ai.intrinsic, "control_pinch_gripper", None
     )
 
   def _build_dio_set_task(
@@ -246,9 +256,62 @@ class DioCncMachine(CncMachineInterface):
       dwell_name="Wait for CNC Door Closed (10.0s)",
     )
 
+  def _build_pinch_gripper_vise_task(
+    self,
+    *,
+    grasp: bool,
+    task_name: str,
+    dwell_name: str,
+  ) -> bt.Node | None:
+    """Builds a `control_pinch_gripper` + settle dwell sequence for the vise."""
+    if self._control_pinch_gripper_skill is None or not self._vise_object_name:
+      return None
+    vise_resource = resolve_pinch_gripper_resource(
+      self._solution, self._vise_object_name
+    )
+    if vise_resource is None:
+      return None
+
+    eoat_ns = getattr(
+      getattr(self._control_pinch_gripper_skill, "intrinsic_proto", None),
+      "eoat",
+      None,
+    )
+    if grasp:
+      req_cls = getattr(eoat_ns, "GraspRequest", eoat_service_pb2.GraspRequest)
+      action = self._control_pinch_gripper_skill(
+        pinch_gripper=vise_resource,
+        grasp=req_cls(),
+      )
+    else:
+      req_cls = getattr(
+        eoat_ns, "ReleaseRequest", eoat_service_pb2.ReleaseRequest
+      )
+      action = self._control_pinch_gripper_skill(
+        pinch_gripper=vise_resource,
+        release=req_cls(),
+      )
+
+    children: list[bt.Node] = [
+      bt.Task(action=action, name=task_name),
+      create_dwell_task(
+        dwell_time_sec=_VISE_SETTLE_TIME_SEC,
+        solution=self._solution,
+        task_name=dwell_name,
+      ),
+    ]
+    return bt.Sequence(name=task_name, children=children)
+
   def build_open_vise_task(self, name: str | None = None) -> bt.Node:
-    """Builds a task to open the CNC vise via DIO and sync belief-world joints."""
+    """Builds a task to open the CNC vise via pinch-gripper service or DIO."""
     task_name = name or "Open CNC Vise (DIO)"
+    pinch_task = self._build_pinch_gripper_vise_task(
+      grasp=False,
+      task_name=task_name,
+      dwell_name=f"Wait for CNC Vise Open ({_VISE_SETTLE_TIME_SEC}s)",
+    )
+    if pinch_task is not None:
+      return pinch_task
     return self._build_actuation_task(
       active_pin=self._vise_open_pin,
       inactive_pin=self._vise_close_pin,
@@ -259,8 +322,15 @@ class DioCncMachine(CncMachineInterface):
     )
 
   def build_close_vise_task(self, name: str | None = None) -> bt.Node:
-    """Builds a task to clamp the CNC vise via DIO and sync belief-world joints."""
+    """Builds a task to clamp the CNC vise via pinch-gripper service or DIO."""
     task_name = name or "Clamp CNC Vise (DIO)"
+    pinch_task = self._build_pinch_gripper_vise_task(
+      grasp=True,
+      task_name=task_name,
+      dwell_name=f"Wait for CNC Vise Clamp ({_VISE_SETTLE_TIME_SEC}s)",
+    )
+    if pinch_task is not None:
+      return pinch_task
     return self._build_actuation_task(
       active_pin=self._vise_close_pin,
       inactive_pin=self._vise_open_pin,

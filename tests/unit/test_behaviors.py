@@ -231,7 +231,7 @@ class BehaviorsTest(absltest.TestCase):
     )
 
     self.assertIsNotNone(pick_subtree)
-    self.assertEqual(len(pick_subtree.children), 13)
+    self.assertEqual(len(pick_subtree.children), 12)
     self.machine.build_open_door_task.assert_called_once_with(
       name="Open CNC Door"
     )
@@ -273,7 +273,7 @@ class BehaviorsTest(absltest.TestCase):
     )
 
     # Exactly one task more than the cuboid-center subtree above.
-    self.assertEqual(len(pick_subtree.children), 14)
+    self.assertEqual(len(pick_subtree.children), 13)
     self.assertEqual(
       planner.calls,
       [
@@ -344,6 +344,23 @@ class BehaviorsTest(absltest.TestCase):
 
     self.assertIsNotNone(load_subtree)
     self.assertEqual(len(load_subtree.children), 8)
+    child_names = [c.name for c in load_subtree.children]
+    self.assertLess(
+      child_names.index("Release Part in Vise"),
+      child_names.index("Detach raw_stock_2x3x5 from Gripper"),
+    )
+    self.assertLess(
+      child_names.index("Detach raw_stock_2x3x5 from Gripper"),
+      child_names.index(
+        "Blended Exit from Vise (vise_pre_place -> machine_approach)"
+      ),
+    )
+    self.assertLess(
+      child_names.index(
+        "Blended Exit from Vise (vise_pre_place -> machine_approach)"
+      ),
+      child_names.index("Clamp CNC Vise"),
+    )
     self.assertEqual(self.robot.build_move_blended_cartesian_task.call_count, 2)
     self.robot.build_move_blended_cartesian_task.assert_any_call(
       target_frames=[
@@ -353,7 +370,7 @@ class BehaviorsTest(absltest.TestCase):
         ("root", "vise_place"),
       ],
       motion_type=["ANY", "ANY", "ANY", "LINEAR"],
-      target_frame_offset=((0.0, 0.0, -0.02), (0.0, 0.0, 0.0, 1.0)),
+      target_frame_offset=((0.0, 0.0, -0.035), (0.0, 0.0, 0.0, 1.0)),
       excluded_collision_pairs=[
         ("raw_stock_2x3x5", "schunk_egp_64nnb"),
         ("gripper", "schunk_egp_64nnb"),
@@ -361,9 +378,72 @@ class BehaviorsTest(absltest.TestCase):
       ],
       name="Load Vise: Blended Approach to Standoff (root/vise_place)",
     )
+    self.robot.build_move_cartesian_task.assert_any_call(
+      target_frame_name="vise_place",
+      target_object_name="root",
+      motion_type="LINEAR",
+      allow_tool_z_rotation=False,
+      cone_opening_half_angle=0.0,
+      moving_frame_offset=None,
+      target_frame_offset=((0.0, 0.0, -0.015), (0.0, 0.0, 0.0, 1.0)),
+      excluded_collision_pairs=[
+        ("raw_stock_2x3x5", "schunk_egp_64nnb"),
+        ("gripper", "schunk_egp_64nnb"),
+        ("gripper", "raw_stock_2x3x5"),
+      ],
+      name="Load Vise: Fallback Linear Seat (root/vise_place)",
+    )
     self.robot.build_detach_object_task.assert_called_once_with(
       object_name="raw_stock_2x3x5",
       name="Detach raw_stock_2x3x5 from Gripper",
+    )
+
+  def test_build_load_machine_subtree_exact_contact_planner_strips_retract_lift(
+    self,
+  ):
+    planner = _FakeGraspPlanner()
+    planner.uses_contact_touchdown = False
+    build_load_machine_subtree(
+      robot=self.robot,
+      gripper=self.gripper,
+      machine=self.machine,
+      config=self.config,
+      grasp_planner=planner,
+    )
+    expected_standoff = -float(self.config.cycle.standoff_distance_meters)
+    self.robot.build_move_blended_cartesian_task.assert_any_call(
+      target_frames=[
+        ("root", "transit"),
+        ("root", "machine_approach"),
+        ("root", "vise_pre_place"),
+        ("root", "vise_place"),
+      ],
+      motion_type=["ANY", "ANY", "ANY", "LINEAR"],
+      target_frame_offset=(
+        (0.0, 0.0, expected_standoff),
+        (0.0, 0.0, 0.0, 1.0),
+      ),
+      excluded_collision_pairs=[
+        ("raw_stock_2x3x5", "schunk_egp_64nnb"),
+        ("gripper", "schunk_egp_64nnb"),
+        ("gripper", "raw_stock_2x3x5"),
+      ],
+      name="Load Vise: Blended Approach to Standoff (root/vise_place)",
+    )
+    self.robot.build_move_cartesian_task.assert_any_call(
+      target_frame_name="vise_place",
+      target_object_name="root",
+      motion_type="LINEAR",
+      allow_tool_z_rotation=False,
+      cone_opening_half_angle=0.0,
+      moving_frame_offset=None,
+      target_frame_offset=None,
+      excluded_collision_pairs=[
+        ("raw_stock_2x3x5", "schunk_egp_64nnb"),
+        ("gripper", "schunk_egp_64nnb"),
+        ("gripper", "raw_stock_2x3x5"),
+      ],
+      name="Load Vise: Fallback Linear Seat (root/vise_place)",
     )
 
   def test_build_machining_handshake_subtree_steps(self):
@@ -396,7 +476,7 @@ class BehaviorsTest(absltest.TestCase):
     )
 
     self.assertIsNotNone(unload_subtree)
-    self.assertEqual(len(unload_subtree.children), 8)
+    self.assertEqual(len(unload_subtree.children), 7)
     child_names = [c.name for c in unload_subtree.children]
     self.assertLess(
       child_names.index("Grasp Machined Part"),
@@ -594,24 +674,20 @@ class BehaviorsTest(absltest.TestCase):
       label="Infeed Pick",
       excluded_collision_pairs=[("gripper", "raw_stock_2x3x5")],
     )
-    self.assertLen(tasks, 3)
-    approach_node, touchdown_node, retract_node = tasks
+    self.assertLen(tasks, 2)
+    approach_node, touchdown_node = tasks
     self.assertEqual(
       approach_node.name,
       "Infeed Pick: Linear Approach to Standoff (root/grasp)",
     )
-    self.assertEqual(
-      retract_node.name,
-      "Infeed Pick: Linear Retract (1.5 cm, -Z Tool)",
-    )
-    self.assertIsInstance(touchdown_node, bt.Fallback)
+    self.assertIsInstance(touchdown_node, bt.Branch)
     self.assertEqual(
       touchdown_node.name, "Infeed Pick: Compliant Touchdown (+Z Tool)"
     )
-    self.assertLen(touchdown_node.tries, 2)
-
-    retry_node = touchdown_node.tries[0].node
-    fallback_node = touchdown_node.tries[1].node
+    self.assertIsInstance(touchdown_node.if_condition, bt.SubTreeCondition)
+    retry_node = touchdown_node.if_condition.tree.root
+    retract_node = touchdown_node.then_child
+    fallback_node = touchdown_node.else_child
     self.assertIsInstance(retry_node, bt.Retry)
     self.assertEqual(retry_node.max_tries, 2)
     self.assertEqual(
@@ -625,6 +701,10 @@ class BehaviorsTest(absltest.TestCase):
       "Infeed Pick: Re-approach Standoff (root/grasp)",
     )
     self.assertEqual(
+      retract_node.name,
+      "Infeed Pick: Linear Retract (1.5 cm, -Z Tool)",
+    )
+    self.assertEqual(
       fallback_node.name, "Infeed Pick: Fallback Linear Seat (root/grasp)"
     )
 
@@ -634,6 +714,26 @@ class BehaviorsTest(absltest.TestCase):
       task_name="Direct Touchdown",
     )
     self.assertEqual(direct_task.name, "Direct Touchdown")
+
+    post_task = bt.Task(
+      action=bt.PythonScript(function_body="pass"),
+      name="Direct Retract",
+    )
+    no_fallback_seq = create_compliant_touchdown_task(
+      robot=self.robot,
+      touchdown=self.config.pick_touchdown,
+      task_name="Touchdown No Fallback",
+      max_tries=2,
+      post_touchdown_task=post_task,
+    )
+    self.assertIsInstance(no_fallback_seq, bt.Sequence)
+    self.assertEqual(no_fallback_seq.name, "Touchdown No Fallback")
+    self.assertLen(no_fallback_seq.children, 2)
+    self.assertIsInstance(no_fallback_seq.children[0], bt.Retry)
+    self.assertEqual(
+      no_fallback_seq.children[0].name, "Touchdown No Fallback (Retry)"
+    )
+    self.assertEqual(no_fallback_seq.children[1].name, "Direct Retract")
 
   def test_build_master_behavior_tree_without_cnc_machine(self):
     lab_config = load_app_config("configs/lab_bb_01/app_config.yaml")
@@ -1010,6 +1110,7 @@ class FakeSolution:
       "nvidia_pose_estimator_service": (
         "intrinsic_proto.perception.v1.PoseEstimationService",
       ),
+      "schunk_egp_64nnb": ("intrinsic_proto.eoat.PinchGripper",),
     }
     gripper_caps: set[str] = set()
     if "ai.intrinsic.gripper_cmd_skill" in skill_infos:
@@ -1067,6 +1168,11 @@ _INTRINSIC_CORE_SKILL_SPECS: dict[
     "MoveToContactParams",
     "MoveToContactResult",
     {"icon2": ["Icon2ForceControlPart", "Icon2PositionPart"]},
+  ),
+  "ai.intrinsic.control_pinch_gripper": (
+    "PinchGripperCommand",
+    "Empty",
+    {},
   ),
   "ai.intrinsic.attach_object_to_robot": (
     "AttachObjectToRobotParams",
@@ -1297,6 +1403,10 @@ def _iter_tree_nodes(
     if node.retry.HasField("recovery"):
       nodes.extend(_iter_tree_nodes(node.retry.recovery))
   if node.HasField("branch"):
+    if node.branch.HasField("if"):
+      cond = getattr(node.branch, "if")
+      if cond.HasField("behavior_tree") and cond.behavior_tree.HasField("root"):
+        nodes.extend(_iter_tree_nodes(cond.behavior_tree.root))
     if node.branch.HasField("then"):
       nodes.extend(_iter_tree_nodes(node.branch.then))
     if node.branch.HasField("else"):
@@ -1431,6 +1541,7 @@ class HermeticSolutionAndBehaviorTreeContractTest(absltest.TestCase):
     expected_skills = {
       "ai.intrinsic.move_robot",
       "ai.intrinsic.move_to_contact",
+      "ai.intrinsic.control_pinch_gripper",
       "ai.intrinsic.attach_object_to_robot",
       "ai.intrinsic.detach_object",
       "ai.intrinsic.dio_set_output",

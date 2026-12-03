@@ -71,6 +71,7 @@ py_library(
         "//src/utils:math_utils",
         "//src/utils:script_utils",
         "@intrinsic-core//intrinsic_sdk/intrinsic/solutions:behavior_tree",
+        "@intrinsic_apis//intrinsic/hardware/gripper/eoat:eoat_service_py_pb2",
         "@intrinsic_apis//intrinsic/world/proto:object_world_refs_py_pb2",
         "@intrinsic_apis//intrinsic/world/proto:object_world_updates_py_pb2",
     ],

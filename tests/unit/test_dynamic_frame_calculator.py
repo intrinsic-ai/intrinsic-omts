@@ -31,6 +31,7 @@ from src.utils.math_utils import (
   normalize_joint_angles,
   normalize_motion_types,
   object_exists_in_world,
+  resolve_pinch_gripper_resource,
 )
 from src.utils.random_placement import (
   randomize_placement_frame,
@@ -545,6 +546,42 @@ class MathUtilsTest(absltest.TestCase):
     frame_ref = create_transform_node_ref("gripper", "tool_frame")
     self.assertEqual(frame_ref.by_name.frame.object_name, "gripper")
     self.assertEqual(frame_ref.by_name.frame.frame_name, "tool_frame")
+
+  def test_resolve_pinch_gripper_resource(self) -> None:
+    class _StrictResources:
+      def __init__(self, items: dict[str, object]) -> None:
+        self._items = items
+
+      def __getitem__(self, name: str) -> object:
+        return self._items[name]
+
+      def __getattr__(self, name: str) -> object:
+        return self._items[name]
+
+    bare = mock.Mock(types=["intrinsic_proto.eoat.PinchGripper"])
+    prefixed = mock.Mock(types=("grpc://intrinsic_proto.eoat.PinchGripper",))
+    bad_types = mock.Mock(types="intrinsic_proto.eoat.PinchGripper")
+    incompatible = mock.Mock(types=["Icon2AdioPart"])
+    solution = mock.Mock(
+      resources=_StrictResources(
+        {
+          "vise_bare": bare,
+          "vise_grpc": prefixed,
+          "bad_types": bad_types,
+          "adio": incompatible,
+        }
+      )
+    )
+
+    self.assertIsNone(resolve_pinch_gripper_resource(solution, None))
+    self.assertIsNone(resolve_pinch_gripper_resource(solution, ""))
+    self.assertIs(resolve_pinch_gripper_resource(solution, "vise_bare"), bare)
+    self.assertIs(
+      resolve_pinch_gripper_resource(solution, "vise_grpc"), prefixed
+    )
+    self.assertIsNone(resolve_pinch_gripper_resource(solution, "bad_types"))
+    self.assertIsNone(resolve_pinch_gripper_resource(solution, "adio"))
+    self.assertIsNone(resolve_pinch_gripper_resource(solution, "missing"))
 
 
 if __name__ == "__main__":
