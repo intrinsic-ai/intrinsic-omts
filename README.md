@@ -241,9 +241,9 @@ bazel run -c opt @intrinsic-core//intrinsic_perception/intrinsic/perception/serv
   --address="localhost:17080" \
   --scene_object_id="ai.intrinsic.raw_stock_2x3x5" \
   --pose_estimator_id="ai.intrinsic.raw_stock_2x3x5_estimator_text" \
-  --confidence_threshold=0.05 \
-  --visibility_threshold=0.05 \
-  --text_prompt="cuboid"
+  --confidence_threshold=0.5 \
+  --visibility_threshold=0.5 \
+  --text_prompt="block"
 
 # Optionally verify pose detection directly against the live camera feed
 # (wait 1-2 minutes after recreating the service / registering so model weights
