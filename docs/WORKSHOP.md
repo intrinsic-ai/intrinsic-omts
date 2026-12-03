@@ -97,9 +97,9 @@ bazel run -c opt @intrinsic-core//intrinsic_perception/intrinsic/perception/serv
   --address="localhost:17080" \
   --scene_object_id="ai.intrinsic.raw_stock_2x3x5" \
   --pose_estimator_id="ai.intrinsic.raw_stock_2x3x5_estimator_text" \
-  --confidence_threshold=0.05 \
-  --visibility_threshold=0.05 \
-  --text_prompt="cuboid"
+  --confidence_threshold=0.5 \
+  --visibility_threshold=0.5 \
+  --text_prompt="block"
 ```
 
 > **Note**: Wait **1–2 minutes** after recreating `nvidia_pose_estimator_service` and registering the pose estimator for the model weights to finish loading on the GPU. Running `run_pose_estimation` before initialization completes will return a service-unavailable error.
