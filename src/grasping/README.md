@@ -106,11 +106,10 @@ Set both variables once, then run the steps below in the same shell.
    deploy.
 
    ```bash
-   bazel run @intrinsic-core//intrinsic_perception/intrinsic/perception/service/ioc_train_service/tools:register_using_ioc_train_service -- \
+   bazel run @intrinsic-core//intrinsic_perception/intrinsic/perception/service/tools:register_using_ioc_train_service -- \
      --address=localhost:17080 \
      --scene_object_id="ai.intrinsic.$WORKPIECE" \
      --pose_estimator_id="ai.intrinsic.${WORKPIECE}_estimator_text" \
-     --refinement_iters=5 \
      --confidence_threshold=0.15 \
      --visibility_threshold=0.15 \
      --text_prompt="$TEXT_PROMPT"

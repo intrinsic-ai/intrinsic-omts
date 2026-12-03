@@ -740,6 +740,7 @@ class HardwareAdaptersTest(absltest.TestCase):
     params.target_scene_object_id = "ai.intrinsic.raw_stock_2x3x5"
     params.tool_object_name = "gripper"
     params.tool_frame_name = "tool_frame"
+    params.pose_in_root_frame = False
 
     # OMTS threshold (0.95m) rejects 0.6657m
     params.min_safe_z = 0.95
@@ -949,12 +950,41 @@ class HardwareAdaptersTest(absltest.TestCase):
     # max_tries=1 returns bt.Sequence directly without bt.Retry wrapper
     self.assertIsInstance(seq_task, bt.Sequence)
     self.assertIsNotNone(real_pb.last_parameters)
-    self.assertLen(real_pb.last_parameters.fields, 17)
-    publish_field = real_pb.last_parameters.fields[-1]
+    self.assertLen(real_pb.last_parameters.fields, 18)
+    publish_field = real_pb.last_parameters.fields[16]
     self.assertEqual(publish_field.name, "publish_grasp_frames")
     self.assertEqual(publish_field.number, 17)
     self.assertEqual(publish_field.type, "bool")
     self.assertTrue(publish_field.arg)
+    root_frame_field = real_pb.last_parameters.fields[17]
+    self.assertEqual(root_frame_field.name, "pose_in_root_frame")
+    self.assertEqual(root_frame_field.number, 18)
+    self.assertEqual(root_frame_field.type, "bool")
+    self.assertFalse(root_frame_field.arg)
+
+    # Forwarding pose_in_root_frame=True propagates to field 18.
+    root_vision_cfg = VisionConfig(
+      camera_name="orbbec_camera",
+      perception_service_name="nvidia_pose_estimator_service",
+      pose_estimator_id="ai.intrinsic.raw_stock_2x3x5_estimator_text",
+      scene_object_id="ai.intrinsic.raw_stock_2x3x5",
+      sensor_ids=(1, 4),
+      min_num_instances=1,
+      infeed_mode="perception",
+      min_safe_z=0.95,
+      pose_in_root_frame=True,
+    )
+    root_vision = OrbbecVision(solution=mock_solution, config=root_vision_cfg)
+    root_vision.build_perception_and_spawn_task(
+      approach_offset_z=0.08,
+      parent_object="root",
+      pregrasp_frame_name="pre_grasp",
+      grasp_frame_name="grasp",
+      tool_object_name="gripper",
+      tool_frame_name="tool_frame",
+      max_tries=1,
+    )
+    self.assertTrue(real_pb.last_parameters.fields[17].arg)
 
     # Missing resources raise ValueError
     mock_solution.resources = {}

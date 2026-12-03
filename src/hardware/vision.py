@@ -110,6 +110,7 @@ class OrbbecVision(VisionInterface):
     self._pose_estimator_id = config.pose_estimator_id
     self._scene_object_id = config.scene_object_id
     self._sensor_ids = list(config.sensor_ids)
+    self._pose_in_root_frame = config.pose_in_root_frame
     self._min_num_instances = config.min_num_instances
     self._min_safe_z = config.min_safe_z
     self._log_debug_data = log_debug_data
@@ -361,6 +362,12 @@ class OrbbecVision(VisionInterface):
               name="publish_grasp_frames",
               number=17,
               arg=publish_grasp_frames,
+            ),
+            pb.FieldSpec(
+              type="bool",
+              name="pose_in_root_frame",
+              number=18,
+              arg=self._pose_in_root_frame,
             ),
           ]
         ),

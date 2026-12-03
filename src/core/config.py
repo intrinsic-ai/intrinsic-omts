@@ -135,6 +135,8 @@ class VisionConfig:
       min_num_instances: Minimum detected part instances required per capture.
       infeed_mode: Infeed localization strategy (`'perception'` or `'grid'`).
       min_safe_z: Minimum allowable Z coordinate in `root` frame (meters).
+      pose_in_root_frame: Whether the pose estimator already returns poses in
+        the `root` frame.
   """
 
   camera_name: str
@@ -145,6 +147,7 @@ class VisionConfig:
   min_num_instances: int
   infeed_mode: str
   min_safe_z: float
+  pose_in_root_frame: bool = False
 
 
 @dataclasses.dataclass(frozen=True)

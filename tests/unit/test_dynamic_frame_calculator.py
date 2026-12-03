@@ -59,6 +59,7 @@ def _make_params(**overrides: Any) -> Any:
     "min_safe_z": 0.95,
     "tool_object_name": "gripper",
     "tool_frame_name": "tool_frame",
+    "pose_in_root_frame": False,
   }
   defaults.update(overrides)
   params = mock.MagicMock()
@@ -144,6 +145,43 @@ class DynamicFrameCalculatorTest(absltest.TestCase):
 
     self.assertAlmostEqual(float(pregrasp_pose.translation[0]), 0.15, places=5)
     self.assertAlmostEqual(float(pregrasp_pose.translation[1]), 0.15, places=5)
+    self.assertAlmostEqual(
+      float(pregrasp_pose.translation[2]), 1.05 + 0.08, places=5
+    )
+
+  def test_pose_in_root_frame_skips_camera_transform(self) -> None:
+    """Verifies pose_in_root_frame=True uses detected_pose directly in root."""
+    mock_world = mock.MagicMock()
+    mock_root = mock.MagicMock()
+    mock_root.list_frames.return_value = []
+    mock_world.root = mock_root
+    # Camera is absent from world to prove camera transform lookup is skipped.
+    mock_world.orbbec_camera = None
+    mock_world.get_transform.return_value = None
+
+    context = mock.MagicMock()
+    context.object_world = mock_world
+    params = _make_params(
+      pos_x=0.35,
+      pos_y=-0.15,
+      pos_z=1.05,
+      approach_offset_z=0.08,
+      min_safe_z=0.95,
+      pose_in_root_frame=True,
+    )
+
+    calculate_and_update_dynamic_frames(context, params)
+
+    created_poses = {
+      call.kwargs["frame_name"]: call.kwargs["parent_t_frame"]
+      for call in mock_world.create_frame.call_args_list
+    }
+    grasp_pose = created_poses["grasp"]
+    pregrasp_pose = created_poses["pre_grasp"]
+
+    self.assertAlmostEqual(float(grasp_pose.translation[0]), 0.35, places=5)
+    self.assertAlmostEqual(float(grasp_pose.translation[1]), -0.15, places=5)
+    self.assertAlmostEqual(float(grasp_pose.translation[2]), 1.05, places=5)
     self.assertAlmostEqual(
       float(pregrasp_pose.translation[2]), 1.05 + 0.08, places=5
     )
