@@ -3,6 +3,8 @@ load("@intrinsic-core//intrinsic_sdk/intrinsic/scene/build_defs:sdf_scene_object
 
 package(default_visibility = ["//visibility:public"])
 
+exports_files(["base_visual.glb"])
+
 filegroup(
     name = "raw_stock_2x3x5_filegroup",
     srcs = ["base_visual.glb"],

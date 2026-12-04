@@ -25,6 +25,7 @@ git_override(
     commit = INTRINSIC_CORE_COMMIT,
     patch_strip = 1,
     patches = [
+        "//bazel/patches:nvidia_pose_estimator_cad_sam21_tiny.patch",
         "//bazel/patches:robotiq_hande_finger_offset.patch",
     ],
     remote = "https://github.com/intrinsic-ai/intrinsic-core.git",
@@ -237,3 +238,42 @@ use_repo(
 # //intrinsic/kubernetes:python3-image-oci, which is not visible outside it.
 oci = use_extension("@rules_oci//oci:extensions.bzl", "oci")
 use_repo(oci, "distroless_python3")
+
+# CAD-guided segmentation ONNX weights (SAM 2.1 Tiny + DINOv2 ViT-S/14) used by
+# nvidia_pose_estimator_service.
+CAD_SAM21_TINY_RELEASE = "cad-sam21-tiny-v0.1.0"
+
+http_file = use_repo_rule("@bazel_tools//tools/build_defs/repo:http.bzl", "http_file")
+
+http_file(
+    name = "sam21_tiny_image_encoder_onnx",
+    downloaded_file_path = "sam21_tiny_image_encoder.onnx",
+    sha256 = "8fbf45d7d98d47ac8d4f41f67b0befae9e120f040bf79741948b604aaf060545",
+    urls = [
+        "https://github.com/intrinsic-ai/intrinsic-omts/releases/download/{tag}/sam21_tiny_image_encoder.onnx".format(
+            tag = CAD_SAM21_TINY_RELEASE,
+        ),
+    ],
+)
+
+http_file(
+    name = "sam21_tiny_mask_decoder_onnx",
+    downloaded_file_path = "sam21_tiny_mask_decoder.onnx",
+    sha256 = "da4de01add540bbfe2a910b7c5fd784770cfa0aff9d8141cce558aed1d90a278",
+    urls = [
+        "https://github.com/intrinsic-ai/intrinsic-omts/releases/download/{tag}/sam21_tiny_mask_decoder.onnx".format(
+            tag = CAD_SAM21_TINY_RELEASE,
+        ),
+    ],
+)
+
+http_file(
+    name = "dinov2_vits14_onnx",
+    downloaded_file_path = "dinov2_vits14.onnx",
+    sha256 = "ad167e1f55342a299c85f6e27983374589265baeb4966dbd858f66eaff12ff28",
+    urls = [
+        "https://github.com/intrinsic-ai/intrinsic-omts/releases/download/{tag}/dinov2_vits14.onnx".format(
+            tag = CAD_SAM21_TINY_RELEASE,
+        ),
+    ],
+)

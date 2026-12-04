@@ -1,0 +1,3740 @@
+diff --git a/bazel/non_module_deps.bzl b/bazel/non_module_deps.bzl
+index 7cc4ab6..c530957 100644
+--- a/bazel/non_module_deps.bzl
++++ b/bazel/non_module_deps.bzl
+@@ -58,6 +58,10 @@ def _non_module_deps_impl(ctx):
+     http_archive(
+         name = "foundationpose_perception_pipeline",
+         build_file = Label("//intrinsic/production/external:foundationpose_perception_pipeline.BUILD.bazel"),
++        patch_args = ["-p1"],
++        patches = [
++            Label("//intrinsic/production/external/patches:foundationpose_perception_pipeline_cad_sam21_tiny.patch"),
++        ],
+         sha256 = "403987508aacc773e3ef81cfdb3aa8b79b00e741fe92fcff8c32c46d29c76f3e",
+         strip_prefix = "foundationpose_perception_pipeline-cd4965a1095fc1fd66da6e2a10b0488ebbf586eb",
+         urls = ["https://github.com/intrinsic-opensource/foundationpose_perception_pipeline/archive/cd4965a1095fc1fd66da6e2a10b0488ebbf586eb.tar.gz"],
+diff --git a/intrinsic/production/external/patches/foundationpose_perception_pipeline_cad_sam21_tiny.patch b/intrinsic/production/external/patches/foundationpose_perception_pipeline_cad_sam21_tiny.patch
+new file mode 100644
+index 0000000..004efe5
+--- /dev/null
++++ b/intrinsic/production/external/patches/foundationpose_perception_pipeline_cad_sam21_tiny.patch
+@@ -0,0 +1,3485 @@
++diff --git a/src/foundationpose_perception_pipeline/config.py b/src/foundationpose_perception_pipeline/config.py
++index f78ed89..543b259 100644
++--- a/src/foundationpose_perception_pipeline/config.py
+++++ b/src/foundationpose_perception_pipeline/config.py
++@@ -43,6 +43,7 @@ DEFAULTS_PATH = CONFIG_DIR / "defaults.yaml"
++ # Not a profile -- it is the annotated template users copy, and it has placeholder paths.
++ TEMPLATE_PROFILE_NAME = "example_bop"
++ CONFIG_ENV_VAR = "PERCEPTION_PIPELINE_CONFIG"
+++MODELS_DIR_ENV_VAR = "PERCEPTION_PIPELINE_MODELS_DIR"
++ 
++ 
++ class ConfigError(RuntimeError):
++@@ -76,15 +77,17 @@ def foundationpose_root_missing_message() -> str:
++ 
++ 
++ def models_dir_default() -> Path:
++-    """Resolve the model directory without requiring a dataset for standalone tools."""
++-    config, dataset = preparse_config(), preparse_dataset()
++-    if config or dataset or os.environ.get(CONFIG_ENV_VAR) or len(available_profiles()) == 1:
++-        return settings_from_argv().models_dir
+++    """Resolve the default model directory without inspecting ``sys.argv``.
+++
+++    Uses ``$PERCEPTION_PIPELINE_MODELS_DIR`` if set, otherwise ``models_dir`` from
+++    ``config/defaults.yaml``. Entry points that load a dataset profile should resolve
+++    ``settings.models_dir`` once and pass it explicitly to library code.
+++    """
++     return _models_dir(_read_yaml(DEFAULTS_PATH), {}, DEFAULTS_PATH)
++ 
++ 
++ def _models_dir(defaults: dict, overrides: dict, profile_path: Path) -> Path:
++-    value = os.environ.get("MODELS_DIR")
+++    value = os.environ.get(MODELS_DIR_ENV_VAR)
++     if value:
++         return Path(value).expanduser().resolve()
++     value = overrides.get("models_dir", defaults["models_dir"])
++@@ -94,6 +97,15 @@ def _models_dir(defaults: dict, overrides: dict, profile_path: Path) -> Path:
++     return _resolve_path(value, base)
++ 
++ 
+++def parse_cuda_device_id(device: str) -> int:
+++    """Parse ``'cuda'`` or ``'cuda:<index>'`` into an integer GPU device index."""
+++    if device == "cuda":
+++        return 0
+++    if device.startswith("cuda:") and device[5:].isdigit():
+++        return int(device[5:])
+++    raise ValueError(f"Expected 'cuda' or 'cuda:<device_id>', got {device!r}")
+++
+++
++ def help_requested(argv: list[str] | None = None) -> bool:
++     """Whether this invocation is asking for ``--help`` rather than asking to run.
++ 
++@@ -246,7 +258,7 @@ class DepthSettings:
++     """TensorRT engine the depth stage runs, through TensorRT, in this process.
++ 
++     Accepts an ONNX source (compiled on demand) or a precompiled engine path.
++-    None uses the conventional stereo model under MODELS_DIR, with plans in engine_cache/.
+++    None uses the conventional stereo model under ``models_dir``, with plans in ``engine_cache/``.
++     """
++ 
++ 
++diff --git a/src/foundationpose_perception_pipeline/inference/cad_seg/__init__.py b/src/foundationpose_perception_pipeline/inference/cad_seg/__init__.py
++new file mode 100644
++index 0000000..07f59b2
++--- /dev/null
+++++ b/src/foundationpose_perception_pipeline/inference/cad_seg/__init__.py
++@@ -0,0 +1,36 @@
+++#!/usr/bin/env python3
+++# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+++# SPDX-License-Identifier: Apache-2.0
+++"""CAD-guided zero-shot segmentation core (template rendering, AMG, and multi-cue scoring)."""
+++
+++from __future__ import annotations
+++
+++from foundationpose_perception_pipeline.inference.cad_seg.amg import (
+++    SceneProposals,
+++    generate_scene_proposals,
+++    sample_depth_filtered_grid,
+++)
+++from foundationpose_perception_pipeline.inference.cad_seg.scoring import (
+++    prefilter_by_3d_extent,
+++    prepare_masked_crops,
+++    score_proposals_for_cad,
+++)
+++from foundationpose_perception_pipeline.inference.cad_seg.templates import (
+++    CadTemplateBank,
+++    build_or_load_template_bank,
+++    icosphere_viewpoints,
+++    render_cad_templates,
+++)
+++
+++__all__ = [
+++    "CadTemplateBank",
+++    "SceneProposals",
+++    "build_or_load_template_bank",
+++    "generate_scene_proposals",
+++    "icosphere_viewpoints",
+++    "prefilter_by_3d_extent",
+++    "prepare_masked_crops",
+++    "render_cad_templates",
+++    "sample_depth_filtered_grid",
+++    "score_proposals_for_cad",
+++]
++diff --git a/src/foundationpose_perception_pipeline/inference/cad_seg/amg.py b/src/foundationpose_perception_pipeline/inference/cad_seg/amg.py
++new file mode 100644
++index 0000000..51b6243
++--- /dev/null
+++++ b/src/foundationpose_perception_pipeline/inference/cad_seg/amg.py
++@@ -0,0 +1,393 @@
+++#!/usr/bin/env python3
+++# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+++# SPDX-License-Identifier: Apache-2.0
+++"""Depth-filtered Automatic Mask Generation (AMG) over a SAM-style point decoder.
+++
+++Samples a regular point grid over the scene image, optionally drops points lacking valid depth or
+++lying outside ``[min_depth_m, max_depth_m]``, queries a batched point-prompt mask decoder, computes
+++SAM stability scores, filters low-quality or tiny masks, and deduplicates overlapping proposals
+++via exact score-ordered mask NMS.
+++"""
+++
+++from __future__ import annotations
+++
+++from collections.abc import Callable
+++from dataclasses import dataclass
+++
+++import cv2
+++import numpy as np
+++
+++DEFAULT_STABILITY_OFFSET: float = 1.0
+++
+++
+++@dataclass(frozen=True)
+++class SceneProposals:
+++    """Class-agnostic scene mask proposals produced by AMG.
+++
+++    Attributes:
+++        masks: Binary masks at original image resolution, shape ``(M, H, W)``, bool.
+++        boxes_xyxy: Tight pixel bounding boxes ``[x0, y0, x1, y1]``, shape ``(M, 4)``, float32.
+++        iou_scores: Decoder predicted IoU scores, shape ``(M,)``, float32.
+++        stability_scores: SAM logit stability scores in ``[0, 1]``, shape ``(M,)``, float32.
+++    """
+++
+++    masks: np.ndarray
+++    boxes_xyxy: np.ndarray
+++    iou_scores: np.ndarray
+++    stability_scores: np.ndarray
+++
+++
+++def sample_depth_filtered_grid(
+++    height: int,
+++    width: int,
+++    *,
+++    grid_size: int = 16,
+++    depth_m: np.ndarray | None = None,
+++    min_depth_m: float | None = None,
+++    max_depth_m: float | None = None,
+++) -> np.ndarray:
+++    """Sample a uniform ``grid_size x grid_size`` point grid, optionally filtered by valid depth.
+++
+++    Points are placed at the centers of ``grid_size x grid_size`` uniform cells in original image
+++    pixel coordinates ``(x, y)``. When ``depth_m`` is provided, points whose sampled depth is
+++    non-finite, ``<= 0``, or outside ``[min_depth_m, max_depth_m]`` are dropped; if depth
+++    filtering removes every point, the unfiltered full grid is returned as a fallback.
+++
+++    Args:
+++        height: Original RGB image height in pixels.
+++        width: Original RGB image width in pixels.
+++        grid_size: Number of grid points along each image axis.
+++        depth_m: Optional depth map in meters of shape ``(Hd, Wd)`` (may differ from RGB shape).
+++        min_depth_m: Optional minimum valid depth in meters (inclusive).
+++        max_depth_m: Optional maximum valid depth in meters (inclusive).
+++
+++    Returns:
+++        Array of shape ``(K, 2)``, float32, with ``(x, y)`` coordinates in original image space.
+++
+++    Raises:
+++        ValueError: If ``height``, ``width``, or ``grid_size`` is not positive.
+++    """
+++    if height <= 0 or width <= 0:
+++        raise ValueError(f"height and width must be positive, got ({height}, {width})")
+++    if grid_size <= 0:
+++        raise ValueError(f"grid_size must be positive, got {grid_size}")
+++
+++    xs = (np.arange(grid_size, dtype=np.float32) + 0.5) * (float(width) / float(grid_size))
+++    ys = (np.arange(grid_size, dtype=np.float32) + 0.5) * (float(height) / float(grid_size))
+++    xx, yy = np.meshgrid(xs, ys)
+++    points = np.stack([xx.ravel(), yy.ravel()], axis=-1).astype(np.float32, copy=False)
+++
+++    if depth_m is None:
+++        return points
+++
+++    depth_arr = np.asarray(depth_m)
+++    if depth_arr.ndim != 2 or depth_arr.shape[0] == 0 or depth_arr.shape[1] == 0:
+++        return points
+++
+++    dh, dw = depth_arr.shape
+++    dx = np.clip(np.floor(points[:, 0] * (float(dw) / float(width))).astype(np.int64), 0, dw - 1)
+++    dy = np.clip(np.floor(points[:, 1] * (float(dh) / float(height))).astype(np.int64), 0, dh - 1)
+++    sampled_depth = depth_arr[dy, dx]
+++
+++    valid = np.isfinite(sampled_depth) & (sampled_depth > 0.0)
+++    if min_depth_m is not None:
+++        valid &= sampled_depth >= float(min_depth_m)
+++    if max_depth_m is not None:
+++        valid &= sampled_depth <= float(max_depth_m)
+++
+++    filtered = points[valid]
+++    if filtered.shape[0] == 0:
+++        return points
+++    return np.ascontiguousarray(filtered, dtype=np.float32)
+++
+++
+++def _compute_stability_scores(
+++    mask_logits: np.ndarray,
+++    *,
+++    mask_threshold: float = 0.0,
+++    offset: float = DEFAULT_STABILITY_OFFSET,
+++) -> np.ndarray:
+++    """Compute SAM stability score ``IoU(logits > thr + offset, logits > thr - offset)``."""
+++    lead_shape = mask_logits.shape[:-2]
+++    flat = mask_logits.reshape(-1, mask_logits.shape[-2] * mask_logits.shape[-1])
+++    inter = np.count_nonzero(flat > (mask_threshold + offset), axis=1)
+++    union = np.count_nonzero(flat > (mask_threshold - offset), axis=1)
+++    scores = np.zeros(flat.shape[0], dtype=np.float32)
+++    nonzero = union > 0
+++    scores[nonzero] = (inter[nonzero] / union[nonzero]).astype(np.float32)
+++    return scores.reshape(lead_shape)
+++
+++
+++def _bbox_from_binary_mask(mask: np.ndarray) -> np.ndarray | None:
+++    """Compute tight ``[x0, y0, x1, y1]`` float32 bounding box for a binary mask."""
+++    rows = np.flatnonzero(mask.any(axis=1))
+++    if rows.size == 0:
+++        return None
+++    cols = np.flatnonzero(mask.any(axis=0))
+++    return np.array([cols[0], rows[0], cols[-1] + 1, rows[-1] + 1], dtype=np.float32)
+++
+++
+++def _mask_nms(
+++    masks: list[np.ndarray],
+++    boxes: np.ndarray,
+++    areas: np.ndarray,
+++    iou_scores: np.ndarray,
+++    stability_scores: np.ndarray,
+++    nms_iou_thresh: float,
+++) -> list[int]:
+++    """Apply exact score-ordered binary mask NMS using vectorized box/area fast rejection."""
+++    num_masks = len(masks)
+++    if num_masks <= 1:
+++        return list(range(num_masks))
+++
+++    # Order by predicted IoU descending, breaking ties by stability score descending.
+++    order = np.lexsort((-stability_scores, -iou_scores))
+++    suppressed = np.zeros(num_masks, dtype=bool)
+++    areas_f = areas.astype(np.float32, copy=False)
+++    x0s, y0s, x1s, y1s = boxes[:, 0], boxes[:, 1], boxes[:, 2], boxes[:, 3]
+++    keep: list[int] = []
+++
+++    for pos in range(num_masks):
+++        i = int(order[pos])
+++        if suppressed[i]:
+++            continue
+++        keep.append(i)
+++        if nms_iou_thresh >= 1.0 or pos + 1 >= num_masks:
+++            continue
+++
+++        rem = order[pos + 1 :]
+++        rem = rem[~suppressed[rem]]
+++        if rem.size == 0:
+++            continue
+++
+++        area_i = float(areas_f[i])
+++        rem_areas = areas_f[rem]
+++        # O(1) vectorized area-ratio bound: IoU <= min(A_i, A_j) / max(A_i, A_j).
+++        area_bound = np.minimum(area_i, rem_areas) / np.maximum(np.maximum(area_i, rem_areas), 1.0)
+++        ix0 = np.maximum(x0s[i], x0s[rem])
+++        iy0 = np.maximum(y0s[i], y0s[rem])
+++        ix1 = np.minimum(x1s[i], x1s[rem])
+++        iy1 = np.minimum(y1s[i], y1s[rem])
+++        overlaps = (area_bound > nms_iou_thresh) & (ix1 > ix0) & (iy1 > iy0)
+++        if not np.any(overlaps):
+++            continue
+++
+++        mask_i = masks[i]
+++        cand_js = rem[overlaps]
+++        cand_ix0 = ix0[overlaps].astype(np.int64)
+++        cand_iy0 = iy0[overlaps].astype(np.int64)
+++        cand_ix1 = ix1[overlaps].astype(np.int64)
+++        cand_iy1 = iy1[overlaps].astype(np.int64)
+++        for idx_pos, j in enumerate(cand_js.tolist()):
+++            bx0 = int(cand_ix0[idx_pos])
+++            by0 = int(cand_iy0[idx_pos])
+++            bx1 = int(cand_ix1[idx_pos])
+++            by1 = int(cand_iy1[idx_pos])
+++            inter = int(np.count_nonzero(mask_i[by0:by1, bx0:bx1] & masks[j][by0:by1, bx0:bx1]))
+++            union = area_i + float(areas_f[j]) - float(inter)
+++            if union > 0.0 and (float(inter) / union) > nms_iou_thresh:
+++                suppressed[j] = True
+++
+++    return keep
+++
+++
+++def generate_scene_proposals(
+++    decode_points_fn: Callable[[np.ndarray, np.ndarray], tuple[np.ndarray, np.ndarray]],
+++    *,
+++    image_height: int,
+++    image_width: int,
+++    encoder_size: int = 1024,
+++    grid_size: int = 16,
+++    batch_size: int = 64,
+++    depth_m: np.ndarray | None = None,
+++    min_depth_m: float | None = None,
+++    max_depth_m: float | None = None,
+++    pred_iou_thresh: float = 0.7,
+++    stability_thresh: float = 0.75,
+++    nms_iou_thresh: float = 0.7,
+++    min_mask_pixels: int = 64,
+++) -> SceneProposals:
+++    """Run depth-filtered point-grid AMG and return deduplicated scene mask proposals.
+++
+++    Scales grid points from ``(image_width, image_height)`` to ``encoder_size x encoder_size``,
+++    invokes ``decode_points_fn`` in chunks of ``batch_size``, retains all multimasks meeting
+++    ``pred_iou_thresh`` and ``stability_thresh``, applies score-ordered exact mask NMS at the
+++    native decoder mask resolution ``(Hm, Wm)``, and only upsamples the post-NMS surviving logits
+++    bilinearly to ``(image_height, image_width)`` while enforcing ``min_mask_pixels`` on the final
+++    full-resolution masks.
+++
+++    Args:
+++        decode_points_fn: Callable accepting ``(point_coords [B, 1, 2] float32,
+++            point_labels [B, 1] int32)`` and returning
+++            ``(mask_logits [B, C, Hm, Wm] float32, iou_preds [B, C] float32)``.
+++        image_height: Target original RGB image height in pixels.
+++        image_width: Target original RGB image width in pixels.
+++        encoder_size: Square input resolution expected by the SAM image encoder / point prompts.
+++        grid_size: Number of grid points per axis.
+++        batch_size: Maximum number of point prompts per ``decode_points_fn`` invocation.
+++        depth_m: Optional depth map in meters used to drop invalid/out-of-range grid points.
+++        min_depth_m: Optional minimum valid depth in meters.
+++        max_depth_m: Optional maximum valid depth in meters.
+++        pred_iou_thresh: Minimum predicted IoU score to keep a mask.
+++        stability_thresh: Minimum SAM stability score to keep a mask.
+++        nms_iou_thresh: Mask IoU threshold above which lower-scoring duplicates are suppressed.
+++        min_mask_pixels: Minimum foreground pixel count at original image resolution.
+++
+++    Returns:
+++        ``SceneProposals`` ordered by descending predicted IoU.
+++
+++    Raises:
+++        ValueError: If ``batch_size`` or ``encoder_size`` is not positive.
+++    """
+++    if batch_size <= 0:
+++        raise ValueError(f"batch_size must be positive, got {batch_size}")
+++    if encoder_size <= 0:
+++        raise ValueError(f"encoder_size must be positive, got {encoder_size}")
+++
+++    empty_proposals = SceneProposals(
+++        masks=np.zeros((0, image_height, image_width), dtype=bool),
+++        boxes_xyxy=np.zeros((0, 4), dtype=np.float32),
+++        iou_scores=np.zeros((0,), dtype=np.float32),
+++        stability_scores=np.zeros((0,), dtype=np.float32),
+++    )
+++
+++    points = sample_depth_filtered_grid(
+++        image_height,
+++        image_width,
+++        grid_size=grid_size,
+++        depth_m=depth_m,
+++        min_depth_m=min_depth_m,
+++        max_depth_m=max_depth_m,
+++    )
+++
+++    sx = float(encoder_size) / float(image_width)
+++    sy = float(encoder_size) / float(image_height)
+++    scaled_points = np.empty_like(points, dtype=np.float32)
+++    scaled_points[:, 0] = points[:, 0] * sx
+++    scaled_points[:, 1] = points[:, 1] * sy
+++
+++    cand_logits_low: list[np.ndarray] = []
+++    cand_masks_low: list[np.ndarray] = []
+++    cand_boxes_low: list[np.ndarray] = []
+++    cand_areas_low: list[int] = []
+++    cand_ious: list[float] = []
+++    cand_stabilities: list[float] = []
+++
+++    num_points = scaled_points.shape[0]
+++    for start in range(0, num_points, batch_size):
+++        chunk = scaled_points[start : start + batch_size]
+++        cur_batch = chunk.shape[0]
+++        point_coords = np.ascontiguousarray(chunk[:, None, :], dtype=np.float32)
+++        point_labels = np.ones((cur_batch, 1), dtype=np.int32)
+++
+++        mask_logits_raw, iou_preds_raw = decode_points_fn(point_coords, point_labels)
+++        mask_logits = np.asarray(mask_logits_raw, dtype=np.float32)
+++        iou_preds = np.asarray(iou_preds_raw, dtype=np.float32)
+++        if mask_logits.ndim == 3:
+++            mask_logits = mask_logits[:, None, :, :]
+++        if iou_preds.ndim == 1:
+++            iou_preds = iou_preds[:, None]
+++
+++        logits_flat = mask_logits.reshape(-1, mask_logits.shape[-2], mask_logits.shape[-1])
+++        ious_flat = iou_preds.reshape(-1)
+++        iou_idx = np.flatnonzero(ious_flat >= pred_iou_thresh)
+++        if iou_idx.size == 0:
+++            continue
+++
+++        # Avoid copying the full logit batch when most channels pass the IoU threshold.
+++        if iou_idx.size * 2 < logits_flat.shape[0]:
+++            sel_logits = logits_flat[iou_idx]
+++            sel_ious = ious_flat[iou_idx]
+++            sel_stab = _compute_stability_scores(sel_logits)
+++            keep_local = np.flatnonzero(sel_stab >= stability_thresh)
+++        else:
+++            sel_logits = logits_flat
+++            sel_ious = ious_flat
+++            sel_stab = _compute_stability_scores(logits_flat)
+++            keep_local = iou_idx[sel_stab[iou_idx] >= stability_thresh]
+++
+++        if keep_local.size == 0:
+++            continue
+++
+++        for k in keep_local.tolist():
+++            logits_hw = sel_logits[k]
+++            mask_low = logits_hw > 0.0
+++            area_low = int(np.count_nonzero(mask_low))
+++            if area_low == 0:
+++                continue
+++
+++            box_low = _bbox_from_binary_mask(mask_low)
+++            if box_low is None:
+++                continue
+++
+++            cand_logits_low.append(logits_hw)
+++            cand_masks_low.append(mask_low)
+++            cand_boxes_low.append(box_low)
+++            cand_areas_low.append(area_low)
+++            cand_ious.append(float(sel_ious[k]))
+++            cand_stabilities.append(float(sel_stab[k]))
+++
+++    if not cand_masks_low:
+++        return empty_proposals
+++
+++    boxes_low_arr = np.asarray(cand_boxes_low, dtype=np.float32)
+++    areas_low_arr = np.asarray(cand_areas_low, dtype=np.int64)
+++    ious_arr = np.asarray(cand_ious, dtype=np.float32)
+++    stabs_arr = np.asarray(cand_stabilities, dtype=np.float32)
+++
+++    # Deduplicate overlapping proposals at native decoder resolution before upsampling.
+++    keep_indices = _mask_nms(
+++        cand_masks_low,
+++        boxes_low_arr,
+++        areas_low_arr,
+++        ious_arr,
+++        stabs_arr,
+++        nms_iou_thresh=nms_iou_thresh,
+++    )
+++
+++    max_kept = len(keep_indices)
+++    final_masks = np.empty((max_kept, image_height, image_width), dtype=bool)
+++    final_boxes = np.empty((max_kept, 4), dtype=np.float32)
+++    final_ious = np.empty((max_kept,), dtype=np.float32)
+++    final_stabs = np.empty((max_kept,), dtype=np.float32)
+++    out_count = 0
+++
+++    for idx in keep_indices:
+++        logits_hw = cand_logits_low[idx]
+++        if logits_hw.shape == (image_height, image_width):
+++            mask_bin = cand_masks_low[idx]
+++            area = cand_areas_low[idx]
+++            box = boxes_low_arr[idx]
+++        else:
+++            upsampled = cv2.resize(
+++                logits_hw,
+++                (image_width, image_height),
+++                interpolation=cv2.INTER_LINEAR,
+++            )
+++            mask_bin = upsampled > 0.0
+++            area = int(np.count_nonzero(mask_bin))
+++            if area < min_mask_pixels or area == 0:
+++                continue
+++            box_opt = _bbox_from_binary_mask(mask_bin)
+++            if box_opt is None:
+++                continue
+++            box = box_opt
+++
+++        if area < min_mask_pixels or area == 0:
+++            continue
+++
+++        final_masks[out_count] = mask_bin
+++        final_boxes[out_count] = box
+++        final_ious[out_count] = cand_ious[idx]
+++        final_stabs[out_count] = cand_stabilities[idx]
+++        out_count += 1
+++
+++    if out_count == 0:
+++        return empty_proposals
+++
+++    return SceneProposals(
+++        masks=final_masks[:out_count],
+++        boxes_xyxy=final_boxes[:out_count],
+++        iou_scores=final_ious[:out_count],
+++        stability_scores=final_stabs[:out_count],
+++    )
++diff --git a/src/foundationpose_perception_pipeline/inference/cad_seg/scoring.py b/src/foundationpose_perception_pipeline/inference/cad_seg/scoring.py
++new file mode 100644
++index 0000000..64b7178
++--- /dev/null
+++++ b/src/foundationpose_perception_pipeline/inference/cad_seg/scoring.py
++@@ -0,0 +1,457 @@
+++#!/usr/bin/env python3
+++# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+++# SPDX-License-Identifier: Apache-2.0
+++"""3D geometric pre-filtering, masked crop preparation, and SAM-6D ISM + MUSE proposal scoring.
+++
+++Scores class-agnostic scene mask proposals against a ``CadTemplateBank`` using three complementary
+++cues weighted by the proposal mask quality prior:
+++- Semantic similarity ``S_sem``: top-m CLS-token cosine similarity against CAD templates.
+++- Appearance similarity ``S_app``: bidirectional foreground patch matching against top-m views.
+++- Geometric consistency ``S_geo``: 3D PCA extent consistency from back-projected depth pixels.
+++"""
+++
+++from __future__ import annotations
+++
+++import math
+++from collections.abc import Callable
+++
+++import cv2
+++import numpy as np
+++
+++from foundationpose_perception_pipeline.inference.cad_seg.amg import SceneProposals
+++from foundationpose_perception_pipeline.inference.cad_seg.templates import (
+++    CadTemplateBank,
+++    crop_and_normalize_masked_rgb,
+++    l2_normalize,
+++)
+++
+++# Multi-cue score weights: iou_prior^ALPHA * (W_SEM * S_sem + W_APP * S_app + W_GEO * S_geo).
+++SCORE_IOU_ALPHA: float = 0.25
+++SCORE_WEIGHT_SEM: float = 0.425
+++SCORE_WEIGHT_APP: float = 0.425
+++SCORE_WEIGHT_GEO: float = 0.15
+++TOP_TEMPLATE_VIEWS: int = 5
+++
+++_MAX_DEPTH_SAMPLE_POINTS: int = 4096
+++_MIN_DEPTH_POINTS: int = 3
+++# 5th-to-95th percentile covers 90% of a uniform linear span; dividing corrects the bias.
+++_PERCENTILE_SPAN_FACTOR: float = 0.90
+++_GEO_LOG_SIGMA: float = 0.50
+++
+++
+++def _compute_3d_pca_extents(
+++    ys: np.ndarray,
+++    xs: np.ndarray,
+++    depth_vals: np.ndarray,
+++    camera_matrix: np.ndarray,
+++) -> np.ndarray | None:
+++    """Back-project masked depth pixels and return robust 5th-95th percentile PCA 3D spans."""
+++    if depth_vals.size < _MIN_DEPTH_POINTS:
+++        return None
+++
+++    if depth_vals.size > _MAX_DEPTH_SAMPLE_POINTS:
+++        idx = np.linspace(0, depth_vals.size - 1, _MAX_DEPTH_SAMPLE_POINTS, dtype=np.int64)
+++        ys = ys[idx]
+++        xs = xs[idx]
+++        depth_vals = depth_vals[idx]
+++
+++    # Trim depth outliers (e.g. mask bleed onto a distant background wall) before PCA.
+++    z_lo, z_hi = np.percentile(depth_vals, (5.0, 95.0))
+++    inlier = (depth_vals >= z_lo) & (depth_vals <= z_hi)
+++    if int(np.count_nonzero(inlier)) >= _MIN_DEPTH_POINTS:
+++        ys = ys[inlier]
+++        xs = xs[inlier]
+++        depth_vals = depth_vals[inlier]
+++
+++    fx = float(camera_matrix[0, 0])
+++    fy = float(camera_matrix[1, 1])
+++    cx = float(camera_matrix[0, 2])
+++    cy = float(camera_matrix[1, 2])
+++    if abs(fx) < 1e-9 or abs(fy) < 1e-9:
+++        return None
+++
+++    z = depth_vals.astype(np.float64, copy=False)
+++    x = (xs.astype(np.float64) - cx) * z / fx
+++    y = (ys.astype(np.float64) - cy) * z / fy
+++    pts = np.stack([x, y, z], axis=-1)
+++
+++    centered = pts - pts.mean(axis=0, keepdims=True)
+++    cov = (centered.T @ centered) / max(1, pts.shape[0])
+++    _, eigvecs = np.linalg.eigh(cov)
+++    proj = centered @ eigvecs
+++
+++    pca_lo, pca_hi = np.percentile(proj, (5.0, 95.0), axis=0)
+++    pca_spans = np.sort(np.maximum((pca_hi - pca_lo) / _PERCENTILE_SPAN_FACTOR, 0.0))
+++
+++    axis_lo, axis_hi = np.percentile(centered, (5.0, 95.0), axis=0)
+++    axis_spans = np.sort(np.maximum((axis_hi - axis_lo) / _PERCENTILE_SPAN_FACTOR, 0.0))
+++
+++    # Compare the two dominant 2.5D spans (mid * max) to avoid degenerate-eigenvalue 45-deg bloat.
+++    pca_area = float(pca_spans[1] * pca_spans[2])
+++    axis_area = float(axis_spans[1] * axis_spans[2])
+++    return (pca_spans if pca_area < axis_area else axis_spans).astype(np.float64)
+++
+++
+++def _geometric_consistency_score(
+++    obs_extents: np.ndarray,
+++    cad_extents: np.ndarray,
+++) -> float:
+++    """Score consistency of 2.5D observed extents against the best matching CAD principal plane."""
+++    obs_mid = float(obs_extents[1])
+++    obs_max = float(obs_extents[2])
+++    e0, e1, e2 = (float(cad_extents[0]), float(cad_extents[1]), float(cad_extents[2]))
+++
+++    candidate_pairs = [(e0, e1), (e0, e2), (e1, e2)]
+++    best_err: float | None = None
+++    for a, b in candidate_pairs:
+++        if b <= 1e-6:
+++            continue
+++        if a > 1e-6 and obs_mid > 1e-6:
+++            err = 0.5 * (
+++                abs(math.log(obs_mid / a)) + abs(math.log(max(obs_max, 1e-6) / b))
+++            )
+++        else:
+++            err = abs(math.log(max(obs_max, 1e-6) / b))
+++        if best_err is None or err < best_err:
+++            best_err = err
+++
+++    if best_err is None:
+++        return 0.5
+++    return float(np.clip(math.exp(-best_err / _GEO_LOG_SIGMA), 0.0, 1.0))
+++
+++
+++def prefilter_by_3d_extent(
+++    masks: np.ndarray,
+++    *,
+++    depth_m: np.ndarray | None,
+++    camera_matrix: np.ndarray | None,
+++    cad_extents_m: np.ndarray,
+++    cad_diameter_m: float,
+++    min_scale: float = 0.35,
+++    max_scale: float = 1.65,
+++) -> tuple[np.ndarray, np.ndarray]:
+++    """Filter proposals whose back-projected 3D extent grossly disagrees with the CAD model.
+++
+++    Back-projects valid depth pixels inside each mask via ``camera_matrix``, estimates robust
+++    5th-95th percentile 3D spans along PCA axes, rejects masks whose visible scale falls outside
+++    ``[min_scale, max_scale]`` relative to the CAD extents/diameter, and computes a geometric
+++    consistency score in ``[0, 1]``.
+++
+++    When ``depth_m`` or ``camera_matrix`` is ``None`` (or CAD dimensions are degenerate), all
+++    masks are retained with a neutral ``0.5`` geometric score.
+++
+++    Args:
+++        masks: Candidate binary masks of shape ``(M, H, W)``.
+++        depth_m: Optional scene depth map in meters, shape ``(Hd, Wd)``.
+++        camera_matrix: Optional 3x3 pinhole camera intrinsics matching ``depth_m``.
+++        cad_extents_m: Ascending CAD principal extents ``(min, mid, max)`` in meters, shape ``(3,)``.
+++        cad_diameter_m: Maximum 3D diameter of the CAD mesh in meters.
+++        min_scale: Minimum tolerated ratio of observed extent to CAD reference extent.
+++        max_scale: Maximum tolerated ratio of observed extent to CAD reference extent.
+++
+++    Returns:
+++        Tuple ``(keep_indices [K] int64, geo_scores [K] float32)``.
+++    """
+++    masks_arr = np.asarray(masks, dtype=bool)
+++    num_masks = masks_arr.shape[0]
+++    if num_masks == 0:
+++        return np.zeros((0,), dtype=np.int64), np.zeros((0,), dtype=np.float32)
+++
+++    cad_ext = np.sort(np.asarray(cad_extents_m, dtype=np.float64).reshape(3))
+++    cad_max = float(cad_ext[2])
+++    cad_mid = float(cad_ext[1]) if cad_ext[1] > 1e-6 else cad_max
+++    cad_diam = float(cad_diameter_m)
+++
+++    if depth_m is None or camera_matrix is None or cad_max <= 1e-6 or cad_diam <= 1e-6:
+++        return (
+++            np.arange(num_masks, dtype=np.int64),
+++            np.full((num_masks,), 0.5, dtype=np.float32),
+++        )
+++
+++    depth_arr = np.asarray(depth_m, dtype=np.float32)
+++    k_mat = np.asarray(camera_matrix, dtype=np.float64)
+++    if depth_arr.ndim != 2 or k_mat.shape != (3, 3):
+++        return (
+++            np.arange(num_masks, dtype=np.int64),
+++            np.full((num_masks,), 0.5, dtype=np.float32),
+++        )
+++
+++    dh, dw = depth_arr.shape
+++    mh, mw = masks_arr.shape[1], masks_arr.shape[2]
+++    needs_resize = (mh, mw) != (dh, dw)
+++
+++    keep_indices: list[int] = []
+++    geo_scores: list[float] = []
+++
+++    for idx in range(num_masks):
+++        mask_i = masks_arr[idx]
+++        if needs_resize:
+++            mask_d = cv2.resize(mask_i.astype(np.uint8), (dw, dh), interpolation=cv2.INTER_NEAREST) > 0
+++        else:
+++            mask_d = mask_i
+++
+++        ys, xs = np.nonzero(mask_d)
+++        if ys.size < _MIN_DEPTH_POINTS:
+++            continue
+++        z_vals = depth_arr[ys, xs]
+++        valid = np.isfinite(z_vals) & (z_vals > 0.0)
+++        ys = ys[valid]
+++        xs = xs[valid]
+++        z_vals = z_vals[valid]
+++
+++        obs_ext = _compute_3d_pca_extents(ys, xs, z_vals, k_mat)
+++        if obs_ext is None:
+++            continue
+++
+++        obs_max = float(obs_ext[2])
+++        obs_diag = float(np.linalg.norm(obs_ext))
+++
+++        if obs_max < min_scale * cad_mid:
+++            continue
+++        if obs_max > max_scale * cad_max or obs_diag > max_scale * cad_diam:
+++            continue
+++
+++        keep_indices.append(idx)
+++        geo_scores.append(_geometric_consistency_score(obs_ext, cad_ext))
+++
+++    return (
+++        np.asarray(keep_indices, dtype=np.int64),
+++        np.asarray(geo_scores, dtype=np.float32),
+++    )
+++
+++
+++def prepare_masked_crops(
+++    rgb: np.ndarray,
+++    masks: np.ndarray,
+++    boxes_xyxy: np.ndarray,
+++    *,
+++    crop_size: int = 224,
+++    patch_grid: int = 16,
+++) -> tuple[np.ndarray, np.ndarray]:
+++    """Build ImageNet-normalized masked square crops and patch foreground masks for proposals.
+++
+++    Args:
+++        rgb: Scene RGB image of shape ``(H, W, 3)``.
+++        masks: Proposal binary masks of shape ``(K, H, W)``.
+++        boxes_xyxy: Proposal pixel bounding boxes ``[x0, y0, x1, y1]``, shape ``(K, 4)``.
+++        crop_size: Output crop spatial resolution.
+++        patch_grid: Side length of the patch token grid.
+++
+++    Returns:
+++        Tuple of ``(crops_nchw [K, 3, crop_size, crop_size] float32,
+++        patch_fg_masks [K, patch_grid * patch_grid] bool)``.
+++    """
+++    masks_arr = np.asarray(masks, dtype=bool)
+++    boxes_arr = np.asarray(boxes_xyxy, dtype=np.float32)
+++    num_crops = masks_arr.shape[0]
+++    if num_crops == 0:
+++        return (
+++            np.zeros((0, 3, crop_size, crop_size), dtype=np.float32),
+++            np.zeros((0, patch_grid * patch_grid), dtype=bool),
+++        )
+++
+++    crops = np.empty((num_crops, 3, crop_size, crop_size), dtype=np.float32)
+++    patch_fg_masks = np.empty((num_crops, patch_grid * patch_grid), dtype=bool)
+++    for idx in range(num_crops):
+++        crop_chw, fg_mask = crop_and_normalize_masked_rgb(
+++            rgb,
+++            masks_arr[idx],
+++            boxes_arr[idx],
+++            crop_size=crop_size,
+++            patch_grid=patch_grid,
+++        )
+++        crops[idx] = crop_chw
+++        patch_fg_masks[idx] = fg_mask
+++    return crops, patch_fg_masks
+++
+++
+++def _compute_appearance_scores(
+++    prop_patches: np.ndarray,
+++    prop_fg_masks: np.ndarray,
+++    tmpl_patches: np.ndarray,
+++    tmpl_fg_masks: np.ndarray,
+++    top_view_indices: np.ndarray,
+++) -> np.ndarray:
+++    """Compute bidirectional foreground patch cosine similarity over top-m template views."""
+++    num_props = prop_patches.shape[0]
+++    s_app = np.zeros((num_props,), dtype=np.float32)
+++
+++    for k in range(num_props):
+++        p_fg = prop_fg_masks[k]
+++        if not np.any(p_fg):
+++            continue
+++        p_feats = prop_patches[k, p_fg]  # (Np, D)
+++
+++        best_view_sim = 0.0
+++        for view_idx in top_view_indices[k].tolist():
+++            t_fg = tmpl_fg_masks[view_idx]
+++            if not np.any(t_fg):
+++                continue
+++            t_feats = tmpl_patches[view_idx, t_fg]  # (Nt, D)
+++            sim_mat = p_feats @ t_feats.T  # (Np, Nt)
+++            p2t = float(sim_mat.max(axis=1).mean())
+++            t2p = float(sim_mat.max(axis=0).mean())
+++            view_sim = 0.5 * (p2t + t2p)
+++            if view_sim > best_view_sim:
+++                best_view_sim = view_sim
+++
+++        s_app[k] = float(np.clip(best_view_sim, 0.0, 1.0))
+++
+++    return s_app
+++
+++
+++def score_proposals_for_cad(
+++    proposals: SceneProposals,
+++    rgb: np.ndarray,
+++    template_bank: CadTemplateBank,
+++    encode_crops_fn: Callable[[np.ndarray], tuple[np.ndarray, np.ndarray]],
+++    *,
+++    depth_m: np.ndarray | None = None,
+++    camera_matrix: np.ndarray | None = None,
+++    confidence_threshold: float = 0.2,
+++    top_k: int = 5,
+++    feature_cache: dict[int, tuple[np.ndarray, np.ndarray, np.ndarray]] | None = None,
+++    batch_size: int = 64,
+++) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+++    """Score scene proposals against a CAD template bank with SAM-6D ISM + MUSE cues.
+++
+++    Runs 3D extent pre-filtering, encodes surviving proposal crops via ``encode_crops_fn`` (reusing
+++    entries already present in ``feature_cache`` across multi-target prompts on the same scene),
+++    combines semantic CLS similarity, dense foreground patch appearance similarity, 3D geometric
+++    consistency, and mask IoU prior, then filters by ``confidence_threshold`` and returns up to
+++    ``top_k`` proposals sorted by descending score.
+++
+++    Args:
+++        proposals: Class-agnostic ``SceneProposals`` for the current scene image.
+++        rgb: Scene RGB image of shape ``(H, W, 3)``.
+++        template_bank: Target object's ``CadTemplateBank``.
+++        encode_crops_fn: Callable mapping ``float32[B, 3, 224, 224]`` to
+++            ``(cls_tokens [B, D], patch_tokens [B, P, D])``.
+++        depth_m: Optional depth map in meters, shape ``(Hd, Wd)``.
+++        camera_matrix: Optional 3x3 camera intrinsics matching ``depth_m``.
+++        confidence_threshold: Minimum combined score to retain a proposal.
+++        top_k: Maximum number of proposals to return.
+++        feature_cache: Optional dict keyed by proposal index storing
+++            ``(cls_token [D], patch_tokens [P, D], patch_fg_mask [P])`` so repeated calls on the
+++            same scene encode each proposal only once.
+++        batch_size: Maximum batch size passed to ``encode_crops_fn``.
+++
+++    Returns:
+++        Tuple ``(boxes_xyxy [N, 4] float32, scores [N] float32, masks [N, H, W] bool)`` sorted
+++        descending by score.
+++
+++    Raises:
+++        ValueError: If ``batch_size`` is not positive.
+++    """
+++    if batch_size <= 0:
+++        raise ValueError(f"batch_size must be positive, got {batch_size}")
+++
+++    img_h, img_w = proposals.masks.shape[1], proposals.masks.shape[2]
+++    empty_result = (
+++        np.zeros((0, 4), dtype=np.float32),
+++        np.zeros((0,), dtype=np.float32),
+++        np.zeros((0, img_h, img_w), dtype=bool),
+++    )
+++
+++    num_total = proposals.masks.shape[0]
+++    if num_total == 0 or top_k <= 0 or template_bank.cls_tokens.shape[0] == 0:
+++        return empty_result
+++
+++    keep_indices, geo_scores = prefilter_by_3d_extent(
+++        proposals.masks,
+++        depth_m=depth_m,
+++        camera_matrix=camera_matrix,
+++        cad_extents_m=template_bank.extents_m,
+++        cad_diameter_m=template_bank.diameter_m,
+++    )
+++    if keep_indices.size == 0:
+++        return empty_result
+++
+++    num_patches = template_bank.patch_fg_masks.shape[1]
+++    patch_grid = round(math.sqrt(num_patches))
+++    if patch_grid * patch_grid != num_patches:
+++        raise ValueError(f"template_bank patch count {num_patches} is not a perfect square")
+++
+++    # Determine which surviving proposals still need DINOv2 feature extraction.
+++    if feature_cache is not None:
+++        missing_indices = np.array(
+++            [int(i) for i in keep_indices if int(i) not in feature_cache],
+++            dtype=np.int64,
+++        )
+++    else:
+++        missing_indices = keep_indices
+++
+++    computed: dict[int, tuple[np.ndarray, np.ndarray, np.ndarray]] = {}
+++    if missing_indices.size > 0:
+++        crops_nchw, fg_masks = prepare_masked_crops(
+++            rgb,
+++            proposals.masks[missing_indices],
+++            proposals.boxes_xyxy[missing_indices],
+++            crop_size=224,
+++            patch_grid=patch_grid,
+++        )
+++        cls_chunks: list[np.ndarray] = []
+++        patch_chunks: list[np.ndarray] = []
+++        for start in range(0, missing_indices.size, batch_size):
+++            batch = np.ascontiguousarray(crops_nchw[start : start + batch_size], dtype=np.float32)
+++            cls_b, patch_b = encode_crops_fn(batch)
+++            cls_chunks.append(np.asarray(cls_b, dtype=np.float32))
+++            patch_chunks.append(np.asarray(patch_b, dtype=np.float32))
+++
+++        cls_all = l2_normalize(np.concatenate(cls_chunks, axis=0), axis=-1)
+++        patch_all = l2_normalize(np.concatenate(patch_chunks, axis=0), axis=-1)
+++
+++        for local_i, prop_idx in enumerate(missing_indices.tolist()):
+++            entry = (cls_all[local_i], patch_all[local_i], fg_masks[local_i])
+++            if feature_cache is not None:
+++                feature_cache[prop_idx] = entry
+++            else:
+++                computed[prop_idx] = entry
+++
+++    source = feature_cache if feature_cache is not None else computed
+++    prop_cls = np.stack([source[int(i)][0] for i in keep_indices], axis=0)
+++    prop_patches = np.stack([source[int(i)][1] for i in keep_indices], axis=0)
+++    prop_fg_masks = np.stack([source[int(i)][2] for i in keep_indices], axis=0)
+++
+++    tmpl_cls = l2_normalize(template_bank.cls_tokens, axis=-1)
+++    tmpl_patches = l2_normalize(template_bank.patch_tokens, axis=-1)
+++    num_views = tmpl_cls.shape[0]
+++    top_m = min(TOP_TEMPLATE_VIEWS, num_views)
+++
+++    # Semantic cue: mean of top-m CLS cosine similarities.
+++    cls_sim = prop_cls @ tmpl_cls.T  # (K, V)
+++    top_view_indices = np.argsort(-cls_sim, axis=1)[:, :top_m]
+++    row_arange = np.arange(cls_sim.shape[0])[:, None]
+++    s_sem = np.clip(cls_sim[row_arange, top_view_indices].mean(axis=1), 0.0, 1.0).astype(np.float32)
+++
+++    # Appearance cue: dense bidirectional foreground patch matching against top-m views.
+++    s_app = _compute_appearance_scores(
+++        prop_patches,
+++        prop_fg_masks,
+++        tmpl_patches,
+++        template_bank.patch_fg_masks,
+++        top_view_indices,
+++    )
+++
+++    iou_prior = np.clip(proposals.iou_scores[keep_indices], 0.0, 1.0).astype(np.float32)
+++    combined = (
+++        np.power(iou_prior, SCORE_IOU_ALPHA)
+++        * (
+++            SCORE_WEIGHT_SEM * s_sem
+++            + SCORE_WEIGHT_APP * s_app
+++            + SCORE_WEIGHT_GEO * geo_scores
+++        )
+++    ).astype(np.float32)
+++
+++    passing = np.nonzero(combined >= confidence_threshold)[0]
+++    if passing.size == 0:
+++        return empty_result
+++
+++    sorted_local = passing[np.argsort(-combined[passing], kind="mergesort")][:top_k]
+++    selected_prop_indices = keep_indices[sorted_local]
+++
+++    return (
+++        np.ascontiguousarray(proposals.boxes_xyxy[selected_prop_indices], dtype=np.float32),
+++        np.ascontiguousarray(combined[sorted_local], dtype=np.float32),
+++        np.ascontiguousarray(proposals.masks[selected_prop_indices], dtype=bool),
+++    )
++diff --git a/src/foundationpose_perception_pipeline/inference/cad_seg/templates.py b/src/foundationpose_perception_pipeline/inference/cad_seg/templates.py
++new file mode 100644
++index 0000000..845838d
++--- /dev/null
+++++ b/src/foundationpose_perception_pipeline/inference/cad_seg/templates.py
++@@ -0,0 +1,832 @@
+++#!/usr/bin/env python3
+++# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+++# SPDX-License-Identifier: Apache-2.0
+++"""CAD template rendering, icosphere viewpoint sampling, and DINOv2 template bank caching.
+++
+++Renders shaded multi-view RGB/mask templates of a CAD mesh on CPU using a fast painter's-algorithm
+++rasterizer (NumPy + OpenCV) with zero GPU/OpenGL dependencies, encodes them with a DINOv2 crop
+++encoder callback, and caches the resulting descriptors to disk keyed by a geometry SHA-256 hash.
+++"""
+++
+++from __future__ import annotations
+++
+++import hashlib
+++import logging
+++import math
+++import os
+++import re
+++import tempfile
+++from collections.abc import Callable
+++from dataclasses import dataclass
+++from pathlib import Path
+++
+++import cv2
+++import numpy as np
+++from scipy.spatial.distance import pdist
+++
+++logger = logging.getLogger(__name__)
+++
+++IMAGENET_MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32)
+++IMAGENET_STD = np.array([0.229, 0.224, 0.225], dtype=np.float32)
+++IMAGENET_MEAN_U8 = np.round(IMAGENET_MEAN * 255.0).astype(np.uint8)
+++
+++DEFAULT_CAD_GRAY_RGB = np.array([205.0, 205.0, 205.0], dtype=np.float32)
+++MAX_RENDER_FACES: int = 5_000
+++DECIMATION_TARGET_FACES: int = 3_000
+++MAX_ENCODE_BATCH: int = 64
+++CROP_MARGIN_SCALE: float = 1.10
+++TEMPLATE_CACHE_VERSION: bytes = b"cad_template_bank_v1"
+++
+++# Directional lighting in OpenCV camera coordinates (+X right, +Y down, +Z into scene).
+++# Light directions point from the surface toward the light source.
+++_KEY_LIGHT_DIR = np.array([-0.35, -0.45, -0.82], dtype=np.float32)
+++_KEY_LIGHT_DIR /= float(np.linalg.norm(_KEY_LIGHT_DIR))
+++_FILL_LIGHT_DIR = np.array([0.55, 0.20, -0.81], dtype=np.float32)
+++_FILL_LIGHT_DIR /= float(np.linalg.norm(_FILL_LIGHT_DIR))
+++_AMBIENT_STRENGTH: float = 0.22
+++_KEY_STRENGTH: float = 0.65
+++_FILL_STRENGTH: float = 0.20
+++
+++_ICOSPHERE_VERTEX_COUNTS: dict[int, int] = {0: 12, 1: 42, 2: 162, 3: 642}
+++_SAFE_KEY_RE = re.compile(r"[^A-Za-z0-9._-]+")
+++
+++
+++@dataclass(frozen=True)
+++class CadTemplateBank:
+++    """Encoded multi-view DINOv2 template descriptors and 3D size metadata for one CAD model.
+++
+++    Attributes:
+++        cad_sha256: Deterministic SHA-256 hex digest of the CAD geometry and optional colors.
+++        cls_tokens: L2-normalized CLS tokens of shape ``(V, D)``, float32.
+++        patch_tokens: L2-normalized patch tokens of shape ``(V, P, D)``, float32.
+++        patch_fg_masks: Foreground patch indicators of shape ``(V, P)``, bool.
+++        extents_m: Principal 3D extents of the CAD mesh sorted ascending ``(min, mid, max)`` in
+++            meters, shape ``(3,)``, float32.
+++        diameter_m: Maximum Euclidean diameter of the CAD mesh in meters.
+++        template_areas: Foreground silhouette area fraction in ``[0, 1]`` for each rendered view,
+++            shape ``(V,)``, float32.
+++    """
+++
+++    cad_sha256: str
+++    cls_tokens: np.ndarray
+++    patch_tokens: np.ndarray
+++    patch_fg_masks: np.ndarray
+++    extents_m: np.ndarray
+++    diameter_m: float
+++    template_areas: np.ndarray
+++
+++
+++def l2_normalize(array: np.ndarray, axis: int = -1, eps: float = 1e-8) -> np.ndarray:
+++    """L2-normalize an array along ``axis`` in float32."""
+++    arr = np.asarray(array, dtype=np.float32)
+++    norms = np.linalg.norm(arr, axis=axis, keepdims=True)
+++    return arr / np.maximum(norms, eps)
+++
+++
+++def crop_and_normalize_masked_rgb(
+++    rgb: np.ndarray,
+++    mask: np.ndarray,
+++    box_xyxy: np.ndarray | None,
+++    *,
+++    crop_size: int = 224,
+++    patch_grid: int = 16,
+++    margin_scale: float = CROP_MARGIN_SCALE,
+++) -> tuple[np.ndarray, np.ndarray]:
+++    """Produce one ImageNet-normalized masked square crop and its patch foreground mask.
+++
+++    Background pixels (outside ``mask`` and any out-of-frame padding) are filled with ImageNet
+++    mean RGB before resizing so border interpolation never leaks background clutter into
+++    foreground patches.
+++
+++    Args:
+++        rgb: RGB image of shape ``(H, W, 3)`` (uint8 ``[0, 255]`` or float).
+++        mask: Binary foreground mask of shape ``(H, W)``.
+++        box_xyxy: Optional tight ``[x0, y0, x1, y1]`` box in pixel coordinates. Computed from
+++            ``mask`` when ``None`` or degenerate.
+++        crop_size: Output square spatial resolution.
+++        patch_grid: Side length of the patch token grid (e.g., 16 for 224/14).
+++        margin_scale: Multiplicative padding around the tight square crop.
+++
+++    Returns:
+++        Tuple of ``(crop_chw [3, crop_size, crop_size] float32, patch_fg [patch_grid^2] bool)``.
+++    """
+++    height, width = rgb.shape[:2]
+++    mask_bool = np.asarray(mask, dtype=bool)
+++    if mask_bool.shape != (height, width):
+++        mask_bool = (
+++            cv2.resize(mask_bool.astype(np.uint8), (width, height), interpolation=cv2.INTER_NEAREST) > 0
+++        )
+++
+++    if rgb.dtype == np.uint8:
+++        rgb_u8 = rgb
+++    else:
+++        rgb_f = np.asarray(rgb, dtype=np.float32)
+++        scale = 255.0 if (rgb_f.size > 0 and float(rgb_f.max()) <= 1.0) else 1.0
+++        rgb_u8 = np.clip(np.round(rgb_f * scale), 0.0, 255.0).astype(np.uint8)
+++
+++    x0 = y0 = x1 = y1 = 0.0
+++    valid_box = False
+++    if box_xyxy is not None:
+++        bx0, by0, bx1, by1 = (float(v) for v in box_xyxy)
+++        bx0 = max(0.0, min(float(width), bx0))
+++        by0 = max(0.0, min(float(height), by0))
+++        bx1 = max(0.0, min(float(width), bx1))
+++        by1 = max(0.0, min(float(height), by1))
+++        if bx1 > bx0 and by1 > by0:
+++            x0, y0, x1, y1 = bx0, by0, bx1, by1
+++            valid_box = True
+++
+++    if not valid_box:
+++        ys, xs = np.nonzero(mask_bool)
+++        if ys.size == 0:
+++            return (
+++                np.zeros((3, crop_size, crop_size), dtype=np.float32),
+++                np.zeros((patch_grid * patch_grid,), dtype=bool),
+++            )
+++        x0 = float(xs.min())
+++        y0 = float(ys.min())
+++        x1 = float(xs.max() + 1)
+++        y1 = float(ys.max() + 1)
+++
+++    bw = x1 - x0
+++    bh = y1 - y0
+++    side = max(bw, bh, 1.0) * margin_scale
+++    cx = 0.5 * (x0 + x1)
+++    cy = 0.5 * (y0 + y1)
+++
+++    sq_side = max(1, math.ceil(side))
+++    sq_x0 = math.floor(cx - 0.5 * sq_side)
+++    sq_y0 = math.floor(cy - 0.5 * sq_side)
+++    sq_x1 = sq_x0 + sq_side
+++    sq_y1 = sq_y0 + sq_side
+++
+++    canvas_rgb = np.empty((sq_side, sq_side, 3), dtype=np.uint8)
+++    canvas_rgb[:, :] = IMAGENET_MEAN_U8
+++    canvas_mask = np.zeros((sq_side, sq_side), dtype=bool)
+++
+++    src_x0 = max(0, sq_x0)
+++    src_y0 = max(0, sq_y0)
+++    src_x1 = min(width, sq_x1)
+++    src_y1 = min(height, sq_y1)
+++    if src_x1 > src_x0 and src_y1 > src_y0:
+++        dst_x0 = src_x0 - sq_x0
+++        dst_y0 = src_y0 - sq_y0
+++        dst_x1 = dst_x0 + (src_x1 - src_x0)
+++        dst_y1 = dst_y0 + (src_y1 - src_y0)
+++
+++        sub_mask = mask_bool[src_y0:src_y1, src_x0:src_x1]
+++        canvas_mask[dst_y0:dst_y1, dst_x0:dst_x1] = sub_mask
+++        sub_canvas = canvas_rgb[dst_y0:dst_y1, dst_x0:dst_x1]
+++        sub_rgb = rgb_u8[src_y0:src_y1, src_x0:src_x1]
+++        sub_canvas[sub_mask] = sub_rgb[sub_mask]
+++
+++    interp = cv2.INTER_AREA if sq_side > crop_size else cv2.INTER_LINEAR
+++    resized = cv2.resize(canvas_rgb, (crop_size, crop_size), interpolation=interp)
+++    norm = (resized.astype(np.float32) / 255.0 - IMAGENET_MEAN) / IMAGENET_STD
+++    crop_chw = np.ascontiguousarray(np.transpose(norm, (2, 0, 1)), dtype=np.float32)
+++
+++    mask_grid = cv2.resize(
+++        canvas_mask.astype(np.float32),
+++        (patch_grid, patch_grid),
+++        interpolation=cv2.INTER_AREA,
+++    )
+++    patch_fg = mask_grid >= 0.25
+++    if not patch_fg.any() and canvas_mask.any():
+++        patch_fg = mask_grid > 0.0
+++    return crop_chw, patch_fg.reshape(-1)
+++
+++
+++def icosphere_viewpoints(subdivisions: int = 1) -> np.ndarray:
+++    """Generate nearly uniform unit-sphere viewing directions via icosahedron subdivision.
+++
+++    Args:
+++        subdivisions: Number of recursive edge-midpoint subdivisions (``0`` -> 12 views,
+++            ``1`` -> 42 views, ``2`` -> 162 views).
+++
+++    Returns:
+++        Array of shape ``(V, 3)``, float32, containing unit-length direction vectors.
+++
+++    Raises:
+++        ValueError: If ``subdivisions`` is negative.
+++    """
+++    if subdivisions < 0:
+++        raise ValueError(f"subdivisions must be >= 0, got {subdivisions}")
+++
+++    phi = (1.0 + math.sqrt(5.0)) * 0.5
+++    verts: list[np.ndarray] = [
+++        np.array(v, dtype=np.float64)
+++        for v in (
+++            (-1.0, phi, 0.0),
+++            (1.0, phi, 0.0),
+++            (-1.0, -phi, 0.0),
+++            (1.0, -phi, 0.0),
+++            (0.0, -1.0, phi),
+++            (0.0, 1.0, phi),
+++            (0.0, -1.0, -phi),
+++            (0.0, 1.0, -phi),
+++            (phi, 0.0, -1.0),
+++            (phi, 0.0, 1.0),
+++            (-phi, 0.0, -1.0),
+++            (-phi, 0.0, 1.0),
+++        )
+++    ]
+++    verts = [v / float(np.linalg.norm(v)) for v in verts]
+++
+++    faces: list[tuple[int, int, int]] = [
+++        (0, 11, 5),
+++        (0, 5, 1),
+++        (0, 1, 7),
+++        (0, 7, 10),
+++        (0, 10, 11),
+++        (1, 5, 9),
+++        (5, 11, 4),
+++        (11, 10, 2),
+++        (10, 7, 6),
+++        (7, 1, 8),
+++        (3, 9, 4),
+++        (3, 4, 2),
+++        (3, 2, 6),
+++        (3, 6, 8),
+++        (3, 8, 9),
+++        (4, 9, 5),
+++        (2, 4, 11),
+++        (6, 2, 10),
+++        (8, 6, 7),
+++        (9, 8, 1),
+++    ]
+++
+++    for _ in range(subdivisions):
+++        midpoint_cache: dict[tuple[int, int], int] = {}
+++        new_faces: list[tuple[int, int, int]] = []
+++
+++        def _midpoint(i: int, j: int, cache: dict[tuple[int, int], int] = midpoint_cache) -> int:
+++            key = (i, j) if i < j else (j, i)
+++            idx = cache.get(key)
+++            if idx is not None:
+++                return idx
+++            mid = 0.5 * (verts[i] + verts[j])
+++            mid = mid / float(np.linalg.norm(mid))
+++            idx = len(verts)
+++            verts.append(mid)
+++            cache[key] = idx
+++            return idx
+++
+++        for a, b, c in faces:
+++            ab = _midpoint(a, b)
+++            bc = _midpoint(b, c)
+++            ca = _midpoint(c, a)
+++            new_faces.extend(((a, ab, ca), (b, bc, ab), (c, ca, bc), (ab, bc, ca)))
+++        faces = new_faces
+++
+++    result = np.asarray(verts, dtype=np.float32)
+++    return l2_normalize(result, axis=-1)
+++
+++
+++def _fibonacci_sphere_viewpoints(num_views: int) -> np.ndarray:
+++    """Generate ``num_views`` evenly distributed unit vectors on the sphere."""
+++    if num_views == 1:
+++        return np.array([[0.0, 0.0, 1.0]], dtype=np.float32)
+++    idx = np.arange(num_views, dtype=np.float64)
+++    y = 1.0 - (2.0 * idx + 1.0) / float(num_views)
+++    radius = np.sqrt(np.maximum(0.0, 1.0 - y * y))
+++    golden_angle = math.pi * (3.0 - math.sqrt(5.0))
+++    theta = golden_angle * idx
+++    pts = np.stack([np.cos(theta) * radius, y, np.sin(theta) * radius], axis=-1)
+++    return l2_normalize(pts.astype(np.float32), axis=-1)
+++
+++
+++def _select_viewpoints(num_views: int) -> np.ndarray:
+++    """Select icosphere viewpoints when ``num_views`` matches a subdivision level, else Fibonacci."""
+++    for subdiv, count in _ICOSPHERE_VERTEX_COUNTS.items():
+++        if num_views == count:
+++            return icosphere_viewpoints(subdiv)
+++    return _fibonacci_sphere_viewpoints(num_views)
+++
+++
+++def _compute_mesh_extents_and_diameter(vertices_m: np.ndarray) -> tuple[np.ndarray, float]:
+++    """Compute tight 3D extents (ascending) and Euclidean diameter in meters.
+++
+++    Compares the canonical axis-aligned bounding box against the PCA-aligned bounding box and
+++    keeps whichever has smaller bounding volume (preventing arbitrary basis rotations when PCA
+++    eigenvalues are degenerate, e.g. for cubes and spheres, while remaining rotation-invariant
+++    for off-axis elongated parts).
+++    """
+++    verts = np.asarray(vertices_m, dtype=np.float64)
+++    if verts.shape[0] <= 1:
+++        return np.zeros((3,), dtype=np.float32), 0.0
+++
+++    aabb_ext = np.sort(verts.max(axis=0) - verts.min(axis=0))
+++
+++    centered = verts - verts.mean(axis=0, keepdims=True)
+++    cov = (centered.T @ centered) / max(1, verts.shape[0])
+++    _, eigvecs = np.linalg.eigh(cov)
+++    proj = centered @ eigvecs
+++    pca_ext = np.sort(proj.max(axis=0) - proj.min(axis=0))
+++
+++    # Pick tighter bounding box (preferring AABB on ties for canonical CAD meshes).
+++    aabb_vol = float(np.prod(np.maximum(aabb_ext, 1e-6)))
+++    pca_vol = float(np.prod(np.maximum(pca_ext, 1e-6)))
+++    extents = (pca_ext if pca_vol < aabb_vol * (1.0 - 1e-5) else aabb_ext).astype(np.float32)
+++
+++    if verts.shape[0] <= 512:
+++        diameter_m = float(pdist(verts).max())
+++    else:
+++        # Extreme vertices along 42 uniform sphere directions capture the convex hull boundary
+++        # in O(N) with a single BLAS matmul.
+++        dirs = icosphere_viewpoints(1).astype(np.float64)
+++        dots = centered @ dirs.T
+++        ext_idx = np.unique(np.concatenate([dots.argmax(axis=0), dots.argmin(axis=0)]))
+++        diameter_m = float(pdist(verts[ext_idx]).max()) if ext_idx.size >= 2 else 0.0
+++
+++    return extents, diameter_m
+++
+++
+++def _normalize_vertex_colors(vertex_colors: np.ndarray | None, num_vertices: int) -> np.ndarray | None:
+++    """Validate and convert optional vertex colors to float32 RGB in ``[0, 255]``."""
+++    if vertex_colors is None:
+++        return None
+++    colors = np.asarray(vertex_colors)
+++    if colors.ndim != 2 or colors.shape[0] != num_vertices or colors.shape[1] < 3:
+++        raise ValueError(
+++            f"vertex_colors must have shape ({num_vertices}, 3[+]), got {colors.shape}"
+++        )
+++    rgb = colors[:, :3].astype(np.float32, copy=False)
+++    if colors.dtype != np.uint8 and rgb.size > 0 and float(rgb.max()) <= 1.0:
+++        rgb = rgb * 255.0
+++    return np.clip(rgb, 0.0, 255.0).astype(np.float32, copy=False)
+++
+++
+++def _decimate_by_vertex_clustering(
+++    vertices: np.ndarray,
+++    faces: np.ndarray,
+++    vertex_colors: np.ndarray | None,
+++    *,
+++    max_faces: int = MAX_RENDER_FACES,
+++    target_faces: int = DECIMATION_TARGET_FACES,
+++) -> tuple[np.ndarray, np.ndarray, np.ndarray | None]:
+++    """Reduce very large meshes via voxel vertex clustering while preserving watertight silhouettes."""
+++    if faces.shape[0] <= max_faces:
+++        return vertices, faces, vertex_colors
+++
+++    vmin = vertices.min(axis=0)
+++    span = np.maximum(vertices.max(axis=0) - vmin, 1e-9)
+++    cur_v = vertices
+++    cur_f = faces
+++    cur_c = vertex_colors
+++
+++    for grid_res in (36, 28, 22, 16):
+++        q = np.floor((cur_v - vmin) / span * grid_res).astype(np.int32)
+++        q = np.clip(q, 0, grid_res)
+++        keys = q[:, 0].astype(np.int64) * ((grid_res + 1) ** 2) + q[:, 1].astype(np.int64) * (grid_res + 1) + q[:, 2].astype(np.int64)
+++        _, inverse, counts = np.unique(keys, return_inverse=True, return_counts=True)
+++        num_clusters = counts.shape[0]
+++
+++        new_v = np.zeros((num_clusters, 3), dtype=np.float32)
+++        np.add.at(new_v, inverse, cur_v)
+++        new_v /= counts[:, None].astype(np.float32)
+++
+++        new_c: np.ndarray | None = None
+++        if cur_c is not None:
+++            new_c = np.zeros((num_clusters, 3), dtype=np.float32)
+++            np.add.at(new_c, inverse, cur_c)
+++            new_c /= counts[:, None].astype(np.float32)
+++
+++        remapped = inverse[cur_f]
+++        non_deg = (
+++            (remapped[:, 0] != remapped[:, 1])
+++            & (remapped[:, 1] != remapped[:, 2])
+++            & (remapped[:, 0] != remapped[:, 2])
+++        )
+++        remapped = remapped[non_deg]
+++        if remapped.shape[0] == 0:
+++            break
+++
+++        # Deduplicate faces sharing the same unordered vertex triple.
+++        sorted_tri = np.sort(remapped, axis=1)
+++        _, unique_idx = np.unique(sorted_tri, axis=0, return_index=True)
+++        remapped = remapped[np.sort(unique_idx)].astype(np.int32, copy=False)
+++
+++        cur_v, cur_f, cur_c = new_v, remapped, new_c
+++        if cur_f.shape[0] <= target_faces:
+++            return cur_v, cur_f, cur_c
+++
+++    if cur_f.shape[0] > max_faces:
+++        stride = max(1, cur_f.shape[0] // target_faces)
+++        cur_f = cur_f[::stride]
+++    return cur_v, cur_f, cur_c
+++
+++
+++def _look_at_rotation(view_dir: np.ndarray) -> np.ndarray:
+++    """Build world-to-camera rotation matrix placing camera along ``view_dir`` looking at origin.
+++
+++    Uses OpenCV camera axes (+X right, +Y down, +Z forward from camera to origin).
+++    """
+++    forward = -view_dir.astype(np.float64)
+++    forward /= float(np.linalg.norm(forward))
+++    world_up = np.array([0.0, 0.0, 1.0], dtype=np.float64)
+++    if abs(float(np.dot(forward, world_up))) > 0.99:
+++        world_up = np.array([0.0, 1.0, 0.0], dtype=np.float64)
+++    right = np.cross(forward, world_up)
+++    right /= float(np.linalg.norm(right))
+++    down = np.cross(forward, right)
+++    return np.stack([right, down, forward], axis=0).astype(np.float32)
+++
+++
+++def render_cad_templates(
+++    vertices_mm: np.ndarray,
+++    faces: np.ndarray,
+++    *,
+++    vertex_colors: np.ndarray | None = None,
+++    num_views: int = 42,
+++    image_size: int = 224,
+++) -> tuple[np.ndarray, np.ndarray, np.ndarray, float]:
+++    """Render shaded multi-view RGB images and silhouettes of a CAD mesh on CPU.
+++
+++    Uses a vectorized depth-sorted painter's algorithm with two-sided Lambertian shading and
+++    ``cv2.fillConvexPoly``. Meshes exceeding 15,000 faces are decimated via voxel vertex
+++    clustering so 42 views render well under 300 ms on CPU.
+++
+++    Args:
+++        vertices_mm: Mesh vertex coordinates in millimeters, shape ``(N, 3)``.
+++        faces: Triangle vertex indices, shape ``(F, 3)``.
+++        vertex_colors: Optional per-vertex RGB colors, shape ``(N, 3)`` (uint8 ``[0, 255]`` or
+++            float ``[0, 1]``/``[0, 255]``). Defaults to neutral shaded light gray.
+++        num_views: Number of viewpoints to render (42 uses icosphere subdivision 1).
+++        image_size: Square output image resolution in pixels.
+++
+++    Returns:
+++        Tuple ``(rgb_uint8 [V, H, W, 3], masks_bool [V, H, W], extents_m [3], diameter_m)``.
+++
+++    Raises:
+++        ValueError: If inputs have invalid shapes or ``num_views`` / ``image_size`` < 1.
+++    """
+++    if num_views < 1:
+++        raise ValueError(f"num_views must be >= 1, got {num_views}")
+++    if image_size < 1:
+++        raise ValueError(f"image_size must be >= 1, got {image_size}")
+++
+++    verts_raw = np.asarray(vertices_mm, dtype=np.float32)
+++    faces_raw = np.asarray(faces, dtype=np.int32)
+++    if verts_raw.ndim != 2 or verts_raw.shape[1] != 3 or verts_raw.shape[0] == 0:
+++        raise ValueError(f"vertices_mm must have shape (N>0, 3), got {verts_raw.shape}")
+++    if faces_raw.ndim != 2 or faces_raw.shape[1] != 3 or faces_raw.shape[0] == 0:
+++        raise ValueError(f"faces must have shape (F>0, 3), got {faces_raw.shape}")
+++
+++    colors_norm = _normalize_vertex_colors(vertex_colors, verts_raw.shape[0])
+++
+++    # Compute exact extents and diameter from the full-resolution mesh before any decimation.
+++    verts_m = verts_raw.astype(np.float64) * 1e-3
+++    extents_m, diameter_m = _compute_mesh_extents_and_diameter(verts_m)
+++
+++    # Center mesh at bounding-box midpoint and normalize scale for rendering.
+++    vmin = verts_raw.min(axis=0)
+++    vmax = verts_raw.max(axis=0)
+++    center = 0.5 * (vmin + vmax)
+++    centered_v = (verts_raw - center).astype(np.float32)
+++
+++    render_v, render_f, render_c = _decimate_by_vertex_clustering(
+++        centered_v, faces_raw, colors_norm
+++    )
+++
+++    radii = np.linalg.norm(render_v, axis=1)
+++    radius = float(radii.max())
+++    if radius <= 1e-9:
+++        rgb_empty = np.zeros((num_views, image_size, image_size, 3), dtype=np.uint8)
+++        masks_empty = np.zeros((num_views, image_size, image_size), dtype=bool)
+++        return rgb_empty, masks_empty, extents_m, diameter_m
+++
+++    # Precompute per-face normals and base RGB colors once across all views.
+++    v0 = render_v[render_f[:, 0]]
+++    v1 = render_v[render_f[:, 1]]
+++    v2 = render_v[render_f[:, 2]]
+++    face_normals = np.cross(v1 - v0, v2 - v0)
+++    normal_lens = np.linalg.norm(face_normals, axis=1, keepdims=True)
+++    valid_face_mask = normal_lens[:, 0] > 1e-12
+++    if not np.all(valid_face_mask):
+++        render_f = render_f[valid_face_mask]
+++        face_normals = face_normals[valid_face_mask]
+++        normal_lens = normal_lens[valid_face_mask]
+++        v0 = v0[valid_face_mask]
+++        v1 = v1[valid_face_mask]
+++        v2 = v2[valid_face_mask]
+++    if render_f.shape[0] == 0:
+++        rgb_empty = np.zeros((num_views, image_size, image_size, 3), dtype=np.uint8)
+++        masks_empty = np.zeros((num_views, image_size, image_size), dtype=bool)
+++        return rgb_empty, masks_empty, extents_m, diameter_m
+++
+++    face_normals = (face_normals / normal_lens).astype(np.float32)
+++    face_centers = ((v0 + v1 + v2) / 3.0).astype(np.float32)
+++
+++    if render_c is not None:
+++        face_base_rgb = (
+++            render_c[render_f[:, 0]] + render_c[render_f[:, 1]] + render_c[render_f[:, 2]]
+++        ) / 3.0
+++    else:
+++        face_base_rgb = np.broadcast_to(
+++            DEFAULT_CAD_GRAY_RGB[None, :], (render_f.shape[0], 3)
+++        ).copy()
+++
+++    # Check if the mesh is a closed outward- or inward-oriented solid so safe back-face culling
+++    # can cut rasterization work in half. Only cull when orientation consistency is strong.
+++    outward_dots = np.einsum("ij,ij->i", face_centers, face_normals)
+++    pos_frac = float(np.mean(outward_dots > 0.0))
+++    neg_frac = float(np.mean(outward_dots < 0.0))
+++    cull_backfaces = False
+++    if pos_frac > 0.95:
+++        cull_backfaces = True
+++    elif neg_frac > 0.95:
+++        face_normals = -face_normals
+++        cull_backfaces = True
+++
+++    viewpoints = _select_viewpoints(num_views)
+++    cam_dist = 2.6 * radius
+++    focal = 0.43 * float(image_size) * math.sqrt(cam_dist * cam_dist - radius * radius) / radius
+++    half_img = 0.5 * float(image_size)
+++
+++    rgb_out = np.zeros((num_views, image_size, image_size, 3), dtype=np.uint8)
+++    masks_out = np.zeros((num_views, image_size, image_size), dtype=bool)
+++
+++    f_i0 = render_f[:, 0]
+++    f_i1 = render_f[:, 1]
+++    f_i2 = render_f[:, 2]
+++    fill_convex = cv2.fillConvexPoly
+++
+++    for view_idx in range(num_views):
+++        rot = _look_at_rotation(viewpoints[view_idx])
+++        v_cam = render_v @ rot.T
+++        z_v = v_cam[:, 2] + cam_dist
+++        inv_z = focal / np.maximum(z_v, 1e-6)
+++        u_v = v_cam[:, 0] * inv_z + half_img
+++        v_coord = v_cam[:, 1] * inv_z + half_img
+++        uv_i32 = np.empty((render_v.shape[0], 2), dtype=np.int32)
+++        uv_i32[:, 0] = np.rint(u_v).astype(np.int32)
+++        uv_i32[:, 1] = np.rint(v_coord).astype(np.int32)
+++
+++        n_cam = face_normals @ rot.T
+++        z_face = (z_v[f_i0] + z_v[f_i1] + z_v[f_i2]) * (1.0 / 3.0)
+++
+++        if cull_backfaces:
+++            # Keep slightly grazing faces (+0.08) so silhouette edges stay watertight.
+++            visible = n_cam[:, 2] < 0.08
+++            vis_idx = np.nonzero(visible)[0]
+++        else:
+++            vis_idx = np.arange(render_f.shape[0], dtype=np.int64)
+++
+++        if vis_idx.size == 0:
+++            continue
+++
+++        # Sort visible triangles far-to-near (largest z first) for painter's algorithm.
+++        order = vis_idx[np.argsort(-z_face[vis_idx], kind="mergesort")]
+++
+++        n_vis = n_cam[order]
+++        # Flip normals pointing away from the camera for two-sided Lambertian shading.
+++        away = n_vis[:, 2] > 0.0
+++        if np.any(away):
+++            n_vis = n_vis.copy()
+++            n_vis[away] = -n_vis[away]
+++
+++        key_diff = np.clip(n_vis @ _KEY_LIGHT_DIR, 0.0, 1.0)
+++        fill_diff = np.clip(n_vis @ _FILL_LIGHT_DIR, 0.0, 1.0)
+++        shade = np.clip(
+++            _AMBIENT_STRENGTH + _KEY_STRENGTH * key_diff + _FILL_STRENGTH * fill_diff,
+++            0.0,
+++            1.15,
+++        )
+++        tri_colors = np.clip(
+++            np.rint(face_base_rgb[order] * shade[:, None]), 0.0, 255.0
+++        ).astype(np.uint8)
+++
+++        tris_pts = uv_i32[render_f[order]]  # (K, 3, 2) int32
+++        # Skip degenerate zero-area projected triangles.
+++        dx1 = tris_pts[:, 1, 0] - tris_pts[:, 0, 0]
+++        dy1 = tris_pts[:, 1, 1] - tris_pts[:, 0, 1]
+++        dx2 = tris_pts[:, 2, 0] - tris_pts[:, 0, 0]
+++        dy2 = tris_pts[:, 2, 1] - tris_pts[:, 0, 1]
+++        non_zero_area = (dx1 * dy2 - dy1 * dx2) != 0
+++        tris_pts = tris_pts[non_zero_area]
+++        tri_colors = tri_colors[non_zero_area]
+++        if tris_pts.shape[0] == 0:
+++            continue
+++
+++        rgba = np.zeros((image_size, image_size, 4), dtype=np.uint8)
+++        colors_rgba = np.empty((tri_colors.shape[0], 4), dtype=np.uint8)
+++        colors_rgba[:, :3] = tri_colors
+++        colors_rgba[:, 3] = 255
+++        colors_list = colors_rgba.tolist()
+++        for pts, col in zip(tris_pts, colors_list, strict=True):
+++            fill_convex(rgba, pts, col)
+++
+++        rgb_out[view_idx] = rgba[:, :, :3]
+++        masks_out[view_idx] = rgba[:, :, 3] > 0
+++
+++    return rgb_out, masks_out, extents_m, diameter_m
+++
+++
+++def _compute_cad_sha256(
+++    vertices_mm: np.ndarray,
+++    faces: np.ndarray,
+++    vertex_colors: np.ndarray | None,
+++    *,
+++    num_views: int,
+++    patch_grid: int,
+++) -> str:
+++    """Compute a deterministic SHA-256 hex digest from CAD geometry, colors, and bank params."""
+++    hasher = hashlib.sha256()
+++    hasher.update(TEMPLATE_CACHE_VERSION)
+++    hasher.update(f"|v={num_views}|p={patch_grid}|".encode("ascii"))
+++
+++    verts_c = np.ascontiguousarray(vertices_mm, dtype=np.float32)
+++    faces_c = np.ascontiguousarray(faces, dtype=np.int32)
+++    hasher.update(f"verts:{verts_c.shape}|".encode("ascii"))
+++    hasher.update(verts_c.tobytes())
+++    hasher.update(f"faces:{faces_c.shape}|".encode("ascii"))
+++    hasher.update(faces_c.tobytes())
+++
+++    if vertex_colors is not None:
+++        colors_c = np.ascontiguousarray(vertex_colors, dtype=np.float32)
+++        hasher.update(f"colors:{colors_c.shape}|".encode("ascii"))
+++        hasher.update(colors_c.tobytes())
+++    else:
+++        hasher.update(b"nocolors")
+++
+++    return hasher.hexdigest()
+++
+++
+++def _cache_file_path(cache_dir: Path, cad_key: str, cad_sha256: str) -> Path:
+++    """Build a safe filesystem path for a cached template bank."""
+++    safe_key = _SAFE_KEY_RE.sub("_", cad_key).strip("._-") or "cad"
+++    return cache_dir / f"{safe_key}_{cad_sha256[:16]}.npz"
+++
+++
+++def _try_load_cached_bank(
+++    cache_path: Path,
+++    expected_sha256: str,
+++    *,
+++    num_views: int,
+++    patch_grid: int,
+++) -> CadTemplateBank | None:
+++    """Load and validate a cached ``CadTemplateBank`` from disk, returning ``None`` on miss."""
+++    if not cache_path.is_file():
+++        return None
+++    try:
+++        with np.load(cache_path, allow_pickle=False) as data:
+++            stored_sha = str(data["cad_sha256"].item())
+++            if stored_sha != expected_sha256:
+++                return None
+++            cls_tokens = np.asarray(data["cls_tokens"], dtype=np.float32)
+++            patch_tokens = np.asarray(data["patch_tokens"], dtype=np.float32)
+++            patch_fg_masks = np.asarray(data["patch_fg_masks"], dtype=bool)
+++            extents_m = np.asarray(data["extents_m"], dtype=np.float32)
+++            diameter_m = float(data["diameter_m"].item())
+++            template_areas = np.asarray(data["template_areas"], dtype=np.float32)
+++    except (OSError, ValueError, KeyError) as exc:
+++        logger.warning("Ignoring corrupt CAD template cache %s: %s", cache_path, exc)
+++        return None
+++
+++    expected_patches = patch_grid * patch_grid
+++    if (
+++        cls_tokens.ndim != 2
+++        or cls_tokens.shape[0] != num_views
+++        or patch_tokens.ndim != 3
+++        or patch_tokens.shape[0] != num_views
+++        or patch_tokens.shape[1] != expected_patches
+++        or patch_fg_masks.shape != (num_views, expected_patches)
+++        or extents_m.shape != (3,)
+++        or template_areas.shape != (num_views,)
+++    ):
+++        logger.warning("Ignoring shape-mismatched CAD template cache %s", cache_path)
+++        return None
+++
+++    return CadTemplateBank(
+++        cad_sha256=stored_sha,
+++        cls_tokens=cls_tokens,
+++        patch_tokens=patch_tokens,
+++        patch_fg_masks=patch_fg_masks,
+++        extents_m=extents_m,
+++        diameter_m=diameter_m,
+++        template_areas=template_areas,
+++    )
+++
+++
+++def _save_cached_bank(cache_path: Path, bank: CadTemplateBank) -> None:
+++    """Atomically persist a ``CadTemplateBank`` as a compressed ``.npz`` archive."""
+++    cache_path.parent.mkdir(parents=True, exist_ok=True)
+++    fd, tmp_name = tempfile.mkstemp(prefix=".tmp_cad_bank_", suffix=".npz", dir=str(cache_path.parent))
+++    os.close(fd)
+++    tmp_path = Path(tmp_name)
+++    try:
+++        np.savez_compressed(
+++            tmp_path,
+++            cad_sha256=np.array(bank.cad_sha256),
+++            cls_tokens=bank.cls_tokens,
+++            patch_tokens=bank.patch_tokens,
+++            patch_fg_masks=bank.patch_fg_masks,
+++            extents_m=bank.extents_m,
+++            diameter_m=np.array(bank.diameter_m, dtype=np.float64),
+++            template_areas=bank.template_areas,
+++        )
+++        os.replace(tmp_path, cache_path)
+++    finally:
+++        if tmp_path.exists():
+++            tmp_path.unlink()
+++
+++
+++def build_or_load_template_bank(
+++    cad_key: str,
+++    vertices_mm: np.ndarray,
+++    faces: np.ndarray,
+++    encode_crops_fn: Callable[[np.ndarray], tuple[np.ndarray, np.ndarray]],
+++    *,
+++    cache_dir: Path | None = None,
+++    vertex_colors: np.ndarray | None = None,
+++    num_views: int = 42,
+++    patch_grid: int = 16,
+++) -> CadTemplateBank:
+++    """Build or load a cached multi-view DINOv2 template bank for a CAD model.
+++
+++    Computes a deterministic SHA-256 hash of the mesh geometry and optional vertex colors. If
+++    ``cache_dir`` contains a matching compressed ``.npz`` archive, it is loaded directly without
+++    rendering or running ``encode_crops_fn``. Otherwise, renders ``num_views`` shaded templates,
+++    tightly crops and ImageNet-normalizes them to ``224x224``, encodes them in batches of at most
+++    64 via ``encode_crops_fn``, and saves the cache if ``cache_dir`` is provided.
+++
+++    Args:
+++        cad_key: Human-readable identifier for the CAD object (used in cache filenames).
+++        vertices_mm: Mesh vertices in millimeters, shape ``(N, 3)``.
+++        faces: Triangle indices, shape ``(F, 3)``.
+++        encode_crops_fn: Callable mapping ``float32[B, 3, 224, 224]`` to
+++            ``(cls_tokens [B, D], patch_tokens [B, P, D])``.
+++        cache_dir: Optional directory for compressed ``.npz`` template cache files.
+++        vertex_colors: Optional per-vertex RGB colors, shape ``(N, 3)``.
+++        num_views: Number of rendered viewpoints.
+++        patch_grid: Side length of the DINOv2 patch grid (16 for ViT-S/14 at 224x224).
+++
+++    Returns:
+++        Populated ``CadTemplateBank`` with L2-normalized CLS and patch tokens.
+++    """
+++    cad_sha256 = _compute_cad_sha256(
+++        vertices_mm,
+++        faces,
+++        vertex_colors,
+++        num_views=num_views,
+++        patch_grid=patch_grid,
+++    )
+++
+++    cache_path: Path | None = None
+++    if cache_dir is not None:
+++        cache_path = _cache_file_path(Path(cache_dir), cad_key, cad_sha256)
+++        cached = _try_load_cached_bank(
+++            cache_path,
+++            cad_sha256,
+++            num_views=num_views,
+++            patch_grid=patch_grid,
+++        )
+++        if cached is not None:
+++            return cached
+++
+++    crop_size = 224
+++    rgb_views, mask_views, extents_m, diameter_m = render_cad_templates(
+++        vertices_mm,
+++        faces,
+++        vertex_colors=vertex_colors,
+++        num_views=num_views,
+++        image_size=crop_size,
+++    )
+++    template_areas = mask_views.mean(axis=(1, 2)).astype(np.float32)
+++
+++    crops = np.empty((num_views, 3, crop_size, crop_size), dtype=np.float32)
+++    patch_fg_masks = np.empty((num_views, patch_grid * patch_grid), dtype=bool)
+++    for idx in range(num_views):
+++        crop_chw, fg_mask = crop_and_normalize_masked_rgb(
+++            rgb_views[idx],
+++            mask_views[idx],
+++            None,
+++            crop_size=crop_size,
+++            patch_grid=patch_grid,
+++        )
+++        crops[idx] = crop_chw
+++        patch_fg_masks[idx] = fg_mask
+++
+++    cls_batches: list[np.ndarray] = []
+++    patch_batches: list[np.ndarray] = []
+++    for start in range(0, num_views, MAX_ENCODE_BATCH):
+++        batch = np.ascontiguousarray(crops[start : start + MAX_ENCODE_BATCH], dtype=np.float32)
+++        cls_b, patch_b = encode_crops_fn(batch)
+++        cls_batches.append(np.asarray(cls_b, dtype=np.float32))
+++        patch_batches.append(np.asarray(patch_b, dtype=np.float32))
+++
+++    cls_tokens = l2_normalize(np.concatenate(cls_batches, axis=0), axis=-1)
+++    patch_tokens = l2_normalize(np.concatenate(patch_batches, axis=0), axis=-1)
+++
+++    bank = CadTemplateBank(
+++        cad_sha256=cad_sha256,
+++        cls_tokens=cls_tokens,
+++        patch_tokens=patch_tokens,
+++        patch_fg_masks=patch_fg_masks,
+++        extents_m=extents_m,
+++        diameter_m=diameter_m,
+++        template_areas=template_areas,
+++    )
+++    if cache_path is not None:
+++        _save_cached_bank(cache_path, bank)
+++    return bank
++diff --git a/src/foundationpose_perception_pipeline/inference/cad_seg/trt_processor.py b/src/foundationpose_perception_pipeline/inference/cad_seg/trt_processor.py
++new file mode 100644
++index 0000000..a114a34
++--- /dev/null
+++++ b/src/foundationpose_perception_pipeline/inference/cad_seg/trt_processor.py
++@@ -0,0 +1,421 @@
+++#!/usr/bin/env python3
+++# SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
+++# SPDX-License-Identifier: Apache-2.0
+++"""TensorRT CAD-Guided Zero-Shot Segmentation & Refinement Processor."""
+++
+++from __future__ import annotations
+++
+++import logging
+++from pathlib import Path
+++from typing import Any
+++
+++import cv2
+++import numpy as np
+++from PIL import Image
+++
+++from foundationpose_perception_pipeline.config import parse_cuda_device_id
+++from foundationpose_perception_pipeline.inference.cad_seg.amg import generate_scene_proposals
+++from foundationpose_perception_pipeline.inference.cad_seg.scoring import score_proposals_for_cad
+++from foundationpose_perception_pipeline.inference.cad_seg.templates import (
+++    CadTemplateBank,
+++    build_or_load_template_bank,
+++)
+++from foundationpose_perception_pipeline.inference.models import CAD_SEG_MODELS, ModelPaths
+++from foundationpose_perception_pipeline.inference.trt import TRTEngine
+++from foundationpose_perception_pipeline.inference.trt_build import SUPPORTED_PRECISIONS
+++
+++CAD_SEG_ENCODER_SIZE: int = 1024
+++CAD_SEG_CROP_SIZE: int = 224
+++DEFAULT_CONFIDENCE_THRESHOLD: float = 0.2
+++DEFAULT_PRECISION: str = "fp16"
+++DEFAULT_GRID_SIZE: int = 16
+++DEFAULT_BATCH_SIZE: int = 64
+++DEFAULT_TOP_K: int = 5
+++_UINT8_MAX: float = 255.0
+++_IMAGENET_MEAN: np.ndarray = np.array([0.485, 0.456, 0.406], dtype=np.float32)
+++_IMAGENET_STD: np.ndarray = np.array([0.229, 0.224, 0.225], dtype=np.float32)
+++_DESCRIPTOR_DIM: int = 384
+++_DESCRIPTOR_NUM_PATCHES: int = 256
+++_SAM_BOX_TOP_LEFT_LABEL: int = 2
+++_SAM_BOX_BOTTOM_RIGHT_LABEL: int = 3
+++
+++logger = logging.getLogger(__name__)
+++
+++
+++def _to_rgb_uint8(image: Image.Image | np.ndarray) -> tuple[np.ndarray, int, int]:
+++    """Convert a PIL Image or ndarray into a contiguous ``(H, W, 3)`` uint8 RGB array."""
+++    if isinstance(image, Image.Image):
+++        width, height = image.size
+++        rgb = np.asarray(image.convert("RGB"), dtype=np.uint8)
+++        return np.ascontiguousarray(rgb), int(height), int(width)
+++    arr = np.asarray(image)
+++    if arr.ndim != 3 or arr.shape[2] < 3:
+++        raise ValueError(f"Expected HxWx3 RGB image, got shape {arr.shape}")
+++    rgb = np.ascontiguousarray(arr[:, :, :3], dtype=np.uint8)
+++    height, width = rgb.shape[:2]
+++    return rgb, int(height), int(width)
+++
+++
+++class CadGuidedTrtProcessor:
+++    """TensorRT CAD-guided segmentation processor using SAM 2.1 Tiny + DINOv2.
+++
+++    Runs a class-agnostic segmenter once per scene (`set_image`), matches proposals against
+++    rendered CAD templates (`set_cad_prompt`), and reuses the same cached image embedding and
+++    mask decoder for Pass 2 box refinement (`add_geometric_prompt`).
+++    """
+++
+++    def __init__(
+++        self,
+++        backend_name: str = "cad_sam21_tiny",
+++        models_dir: Path | str | None = None,
+++        device: str = "cuda",
+++        confidence_threshold: float = DEFAULT_CONFIDENCE_THRESHOLD,
+++        precision: str = DEFAULT_PRECISION,
+++        grid_size: int = DEFAULT_GRID_SIZE,
+++        batch_size: int = DEFAULT_BATCH_SIZE,
+++        top_k: int = DEFAULT_TOP_K,
+++        min_depth_m: float | None = None,
+++        max_depth_m: float | None = None,
+++    ) -> None:
+++        if backend_name not in CAD_SEG_MODELS:
+++            raise ValueError(
+++                f"Unsupported CAD segmentation backend: {backend_name!r}. "
+++                f"Expected one of {tuple(CAD_SEG_MODELS)}."
+++            )
+++        if precision not in SUPPORTED_PRECISIONS:
+++            raise ValueError(
+++                f"Unsupported TensorRT precision: {precision!r}. Expected one of {SUPPORTED_PRECISIONS}."
+++            )
+++        if grid_size < 1:
+++            raise ValueError(f"grid_size must be >= 1, got {grid_size}")
+++        if batch_size < 1:
+++            raise ValueError(f"batch_size must be >= 1, got {batch_size}")
+++        if top_k < 1:
+++            raise ValueError(f"top_k must be >= 1, got {top_k}")
+++        try:
+++            self.device_id = parse_cuda_device_id(device)
+++        except ValueError as exc:
+++            raise ValueError("TensorRT CAD-guided segmentation requires cuda or cuda:<device_id>") from exc
+++
+++        self.backend_name = backend_name
+++        self.device = device
+++        self.confidence_threshold = float(confidence_threshold)
+++        self.precision = precision
+++        self.grid_size = int(grid_size)
+++        self.batch_size = int(batch_size)
+++        self.top_k = int(top_k)
+++        self.min_depth_m = None if min_depth_m is None else float(min_depth_m)
+++        self.max_depth_m = None if max_depth_m is None else float(max_depth_m)
+++
+++        self.paths = ModelPaths.configured(models_dir)
+++        self.template_cache_dir: Path | None = self.paths.root / "template_cache"
+++        self._template_banks: dict[str, CadTemplateBank] = {}
+++
+++        model_map = CAD_SEG_MODELS[backend_name]
+++        opt_desc_batch = min(32, self.batch_size)
+++        profiles_by_component = {
+++            "encoder": {
+++                "image": (
+++                    (1, 3, CAD_SEG_ENCODER_SIZE, CAD_SEG_ENCODER_SIZE),
+++                    (1, 3, CAD_SEG_ENCODER_SIZE, CAD_SEG_ENCODER_SIZE),
+++                    (1, 3, CAD_SEG_ENCODER_SIZE, CAD_SEG_ENCODER_SIZE),
+++                ),
+++            },
+++            "decoder": {
+++                "point_coords": (
+++                    (1, 1, 2),
+++                    (self.batch_size, 1, 2),
+++                    (self.batch_size, 2, 2),
+++                ),
+++                "point_labels": (
+++                    (1, 1),
+++                    (self.batch_size, 1),
+++                    (self.batch_size, 2),
+++                ),
+++            },
+++            "descriptor": {
+++                "crops": (
+++                    (1, 3, CAD_SEG_CROP_SIZE, CAD_SEG_CROP_SIZE),
+++                    (opt_desc_batch, 3, CAD_SEG_CROP_SIZE, CAD_SEG_CROP_SIZE),
+++                    (self.batch_size, 3, CAD_SEG_CROP_SIZE, CAD_SEG_CROP_SIZE),
+++                ),
+++            },
+++        }
+++
+++        loaded: list[TRTEngine] = []
+++        try:
+++            self.encoder_engine = TRTEngine(
+++                self.paths.preferred(model_map["encoder"]),
+++                device_id=self.device_id,
+++                models_dir=self.paths.root,
+++                profiles=profiles_by_component["encoder"],
+++                precision=self.precision,
+++            )
+++            loaded.append(self.encoder_engine)
+++            self.decoder_engine = TRTEngine(
+++                self.paths.preferred(model_map["decoder"]),
+++                device_id=self.device_id,
+++                models_dir=self.paths.root,
+++                profiles=profiles_by_component["decoder"],
+++                precision=self.precision,
+++            )
+++            loaded.append(self.decoder_engine)
+++            self.descriptor_engine = TRTEngine(
+++                self.paths.preferred(model_map["descriptor"]),
+++                device_id=self.device_id,
+++                models_dir=self.paths.root,
+++                profiles=profiles_by_component["descriptor"],
+++                precision=self.precision,
+++            )
+++            loaded.append(self.descriptor_engine)
+++        except Exception:
+++            for engine in loaded:
+++                engine.release()
+++            raise
+++
+++    def _encode_crops(self, crops: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+++        """Run the DINOv2 descriptor engine on ``[N, 3, 224, 224]`` float32 crops in chunks."""
+++        crops_f32 = np.ascontiguousarray(crops, dtype=np.float32)
+++        count = int(crops_f32.shape[0])
+++        if count == 0:
+++            return (
+++                np.zeros((0, _DESCRIPTOR_DIM), dtype=np.float32),
+++                np.zeros((0, _DESCRIPTOR_NUM_PATCHES, _DESCRIPTOR_DIM), dtype=np.float32),
+++            )
+++        cls_chunks: list[np.ndarray] = []
+++        patch_chunks: list[np.ndarray] = []
+++        for start in range(0, count, self.batch_size):
+++            batch = np.ascontiguousarray(crops_f32[start : start + self.batch_size], dtype=np.float32)
+++            out = self.descriptor_engine.infer({"crops": batch})
+++            cls_chunks.append(np.asarray(out["cls_token"], dtype=np.float32))
+++            patch_chunks.append(np.asarray(out["patch_tokens"], dtype=np.float32))
+++        if len(cls_chunks) == 1:
+++            return cls_chunks[0], patch_chunks[0]
+++        return np.concatenate(cls_chunks, axis=0), np.concatenate(patch_chunks, axis=0)
+++
+++    def _decode_with_backbone(
+++        self,
+++        backbone_out: dict[str, Any],
+++        point_coords: np.ndarray,
+++        point_labels: np.ndarray,
+++    ) -> tuple[np.ndarray, np.ndarray]:
+++        """Invoke the unified mask decoder against cached encoder ``DeviceTensor`` outputs."""
+++        feed: dict[str, Any] = {
+++            name: backbone_out[name]
+++            for name in self.decoder_engine.input_names
+++            if name in backbone_out
+++        }
+++        feed["point_coords"] = np.ascontiguousarray(point_coords, dtype=np.float32)
+++        feed["point_labels"] = np.ascontiguousarray(point_labels, dtype=np.int32)
+++        out = self.decoder_engine.infer(feed)
+++        return (
+++            np.asarray(out["mask_logits"], dtype=np.float32),
+++            np.asarray(out["iou_preds"], dtype=np.float32),
+++        )
+++
+++    def set_image(
+++        self,
+++        image: Image.Image | np.ndarray,
+++        state: dict[str, Any] | None = None,
+++        *,
+++        depth_m: np.ndarray | None = None,
+++        camera_matrix: np.ndarray | None = None,
+++    ) -> dict[str, Any]:
+++        """Encode the scene RGB image once and generate class-agnostic scene proposals."""
+++        if state is None:
+++            state = {}
+++        rgb, height, width = _to_rgb_uint8(image)
+++
+++        depth_arr: np.ndarray | None = None
+++        if depth_m is not None:
+++            depth_arr = np.asarray(depth_m, dtype=np.float32)
+++            if depth_arr.shape[:2] != (height, width):
+++                depth_arr = cv2.resize(depth_arr, (width, height), interpolation=cv2.INTER_NEAREST)
+++
+++        cam_arr: np.ndarray | None = (
+++            None if camera_matrix is None else np.asarray(camera_matrix, dtype=np.float32)
+++        )
+++
+++        resized = (
+++            cv2.resize(rgb, (CAD_SEG_ENCODER_SIZE, CAD_SEG_ENCODER_SIZE), interpolation=cv2.INTER_LINEAR)
+++            .astype(np.float32)
+++            / _UINT8_MAX
+++        )
+++        norm_img = (resized - _IMAGENET_MEAN) / _IMAGENET_STD
+++        img_tensor = np.ascontiguousarray(np.transpose(norm_img, (2, 0, 1))[None, ...], dtype=np.float32)
+++
+++        backbone_out = self.encoder_engine.infer({"image": img_tensor}, device_outputs=True)
+++
+++        def _decode_points(point_coords: np.ndarray, point_labels: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+++            return self._decode_with_backbone(backbone_out, point_coords, point_labels)
+++
+++        scene_proposals = generate_scene_proposals(
+++            _decode_points,
+++            image_height=height,
+++            image_width=width,
+++            encoder_size=CAD_SEG_ENCODER_SIZE,
+++            grid_size=self.grid_size,
+++            batch_size=self.batch_size,
+++            depth_m=depth_arr,
+++            min_depth_m=self.min_depth_m,
+++            max_depth_m=self.max_depth_m,
+++        )
+++
+++        state["original_height"] = height
+++        state["original_width"] = width
+++        state["backbone_out"] = backbone_out
+++        state["rgb"] = rgb
+++        state["depth_m"] = depth_arr
+++        state["camera_matrix"] = cam_arr
+++        state["scene_proposals"] = scene_proposals
+++        state["feature_cache"] = {}
+++        return state
+++
+++    def set_cad_prompt(
+++        self,
+++        cad_key: str,
+++        vertices_mm: np.ndarray,
+++        faces: np.ndarray,
+++        state: dict[str, Any],
+++        *,
+++        vertex_colors: np.ndarray | None = None,
+++    ) -> dict[str, Any]:
+++        """Match cached scene proposals against a target CAD mesh's DINOv2 template bank."""
+++        if "scene_proposals" not in state or "rgb" not in state:
+++            raise ValueError("Must call set_image before set_cad_prompt")
+++
+++        logger.info(
+++            "[CAD-Seg:%s] Scoring proposals for CAD '%s' (confidence_threshold=%.4f, top_k=%d)",
+++            self.backend_name,
+++            cad_key,
+++            self.confidence_threshold,
+++            self.top_k,
+++        )
+++
+++        bank = self._template_banks.get(cad_key)
+++        if bank is None:
+++            bank = build_or_load_template_bank(
+++                cad_key,
+++                vertices_mm,
+++                faces,
+++                self._encode_crops,
+++                cache_dir=self.template_cache_dir,
+++                vertex_colors=vertex_colors,
+++            )
+++            self._template_banks[cad_key] = bank
+++
+++        boxes, scores, masks = score_proposals_for_cad(
+++            state["scene_proposals"],
+++            state["rgb"],
+++            bank,
+++            self._encode_crops,
+++            depth_m=state.get("depth_m"),
+++            camera_matrix=state.get("camera_matrix"),
+++            confidence_threshold=self.confidence_threshold,
+++            top_k=self.top_k,
+++            feature_cache=state.get("feature_cache"),
+++            batch_size=self.batch_size,
+++        )
+++
+++        boxes_out = np.asarray(boxes, dtype=np.float32).reshape(-1, 4)
+++        scores_out = np.asarray(scores, dtype=np.float32).reshape(-1)
+++        masks_bool = np.asarray(masks, dtype=bool)
+++        if masks_bool.ndim == 3:
+++            masks_out = masks_bool[:, None, :, :]
+++        elif masks_bool.ndim == 4:
+++            masks_out = masks_bool
+++        else:
+++            orig_h = int(state["original_height"])
+++            orig_w = int(state["original_width"])
+++            masks_out = np.zeros((0, 1, orig_h, orig_w), dtype=bool)
+++
+++        state["boxes"] = boxes_out
+++        state["scores"] = scores_out
+++        state["masks"] = masks_out
+++        return state
+++
+++    def add_geometric_prompt(
+++        self,
+++        box: list[float] | np.ndarray,
+++        label: bool,
+++        state: dict[str, Any],
+++    ) -> dict[str, Any]:
+++        """Run Pass 2 box-prompted mask refinement on the cached encoder ``DeviceTensor``s."""
+++        del label  # SAM box prompts use fixed corner labels [2, 3]; retained for protocol parity.
+++        if "backbone_out" not in state:
+++            raise ValueError("Must call set_image before add_geometric_prompt")
+++
+++        cx, cy, bw, bh = (float(box[0]), float(box[1]), float(box[2]), float(box[3]))
+++        nx0 = float(np.clip(cx - bw / 2.0, 0.0, 1.0))
+++        ny0 = float(np.clip(cy - bh / 2.0, 0.0, 1.0))
+++        nx1 = float(np.clip(cx + bw / 2.0, 0.0, 1.0))
+++        ny1 = float(np.clip(cy + bh / 2.0, 0.0, 1.0))
+++
+++        point_coords = np.array(
+++            [
+++                [
+++                    [nx0 * CAD_SEG_ENCODER_SIZE, ny0 * CAD_SEG_ENCODER_SIZE],
+++                    [nx1 * CAD_SEG_ENCODER_SIZE, ny1 * CAD_SEG_ENCODER_SIZE],
+++                ]
+++            ],
+++            dtype=np.float32,
+++        )
+++        point_labels = np.array(
+++            [[_SAM_BOX_TOP_LEFT_LABEL, _SAM_BOX_BOTTOM_RIGHT_LABEL]], dtype=np.int32
+++        )
+++
+++        mask_logits, iou_preds = self._decode_with_backbone(
+++            state["backbone_out"], point_coords, point_labels
+++        )
+++        logits_one = mask_logits[0]  # [3, Hm, Wm]
+++        ious_one = iou_preds[0]      # [3]
+++
+++        best_idx = int(np.argmax(ious_one))
+++        best_score = float(np.clip(ious_one[best_idx], 0.0, 1.0))
+++
+++        orig_h = int(state["original_height"])
+++        orig_w = int(state["original_width"])
+++        resized_logits = cv2.resize(
+++            logits_one[best_idx], (orig_w, orig_h), interpolation=cv2.INTER_LINEAR
+++        )
+++        mask_bool = resized_logits > 0.0
+++
+++        ys, xs = np.nonzero(mask_bool)
+++        if len(xs) > 0:
+++            box_xyxy = [
+++                float(xs.min()),
+++                float(ys.min()),
+++                float(xs.max() + 1),
+++                float(ys.max() + 1),
+++            ]
+++        else:
+++            box_xyxy = [nx0 * orig_w, ny0 * orig_h, nx1 * orig_w, ny1 * orig_h]
+++
+++        state["boxes"] = np.asarray([box_xyxy], dtype=np.float32)
+++        state["scores"] = np.asarray([best_score], dtype=np.float32)
+++        state["masks"] = mask_bool[None, None, :, :]
+++        return state
+++
+++    def release(self) -> None:
+++        """Release all three TensorRT engines cleanly."""
+++        first_error: Exception | None = None
+++        for engine in (self.encoder_engine, self.decoder_engine, self.descriptor_engine):
+++            try:
+++                engine.release()
+++            except Exception as exc:  # noqa: BLE001 -- drain every engine before re-raising
+++                if first_error is None:
+++                    first_error = exc
+++        if first_error is not None:
+++            raise first_error
+++
+++
+++__all__ = [
+++    "CAD_SEG_CROP_SIZE",
+++    "CAD_SEG_ENCODER_SIZE",
+++    "DEFAULT_BATCH_SIZE",
+++    "DEFAULT_CONFIDENCE_THRESHOLD",
+++    "DEFAULT_GRID_SIZE",
+++    "DEFAULT_PRECISION",
+++    "DEFAULT_TOP_K",
+++    "CadGuidedTrtProcessor",
+++]
++diff --git a/src/foundationpose_perception_pipeline/inference/config.py b/src/foundationpose_perception_pipeline/inference/config.py
++index d11c75c..bcddb73 100644
++--- a/src/foundationpose_perception_pipeline/inference/config.py
+++++ b/src/foundationpose_perception_pipeline/inference/config.py
++@@ -32,10 +32,14 @@ from dataclasses import dataclass
++ 
++ @dataclass(frozen=True)
++ class DetectionConfig:
++-    """SAM3 proposal generation."""
+++    """Segmentation proposal generation (SAM3 or CAD-guided)."""
++ 
++     confidence_threshold: float
++     resolution: int = 1008
+++    segmentation_backend: str = "sam3"
+++    cad_grid_size: int = 16
+++    cad_top_k: int = 5
+++    trt_precision: str = "fp16"
++ 
++     @classmethod
++     def from_args(cls, args: argparse.Namespace) -> DetectionConfig:
++@@ -43,6 +47,10 @@ class DetectionConfig:
++         return cls(
++             confidence_threshold=float(args.confidence_threshold),
++             resolution=int(getattr(args, "resolution", 1008)),
+++            segmentation_backend=str(getattr(args, "segmentation_backend", "sam3")),
+++            cad_grid_size=int(getattr(args, "cad_grid_size", 16)),
+++            cad_top_k=int(getattr(args, "cad_top_k", 5)),
+++            trt_precision=str(getattr(args, "trt_precision", "fp16")),
++         )
++ 
++ 
++diff --git a/src/foundationpose_perception_pipeline/inference/depth.py b/src/foundationpose_perception_pipeline/inference/depth.py
++index 2fe9757..71373bd 100644
++--- a/src/foundationpose_perception_pipeline/inference/depth.py
+++++ b/src/foundationpose_perception_pipeline/inference/depth.py
++@@ -166,7 +166,7 @@ def resolve_backend(model: Path | str | None, requested: str = AUTO_BACKEND) ->
++     if not claimed:
++         known = ", ".join(f"{b.name} ({b.describe})" for b in backends.values() if b.describe)
++         # Reached only for a path no backend recognises -- an unset model resolves to the
++-        # conventional stereo model under MODELS_DIR and never lands here. In practice that means
+++        # conventional stereo model under models_dir and never lands here. In practice that means
++         # a typo, a directory, or a checkpoint (`.pth`) where an export was expected.
++         raise SystemExit(
++             f"No depth backend handles {model}. Registered: {known or 'none'}. The depth stage "
++@@ -230,6 +230,8 @@ def generate_with_engine(
++     max_width: int,
++     fixed_height: int | None = None,
++     base_camera: int = 0,
+++    device_id: int = 0,
+++    models_dir: Path | str | None = None,
++     min_working_distance_m: float | None = None,
++     max_working_distance_m: float | None = None,
++     clahe_clip_limit: float | None = None,
++@@ -255,6 +257,8 @@ def generate_with_engine(
++                 model_str,
++                 max_width=max_width,
++                 fixed_height=fixed_height,
+++                device_id=device_id,
+++                models_dir=models_dir,
++             ),
++             base_camera=base_camera,
++             max_width=max_width,
++diff --git a/src/foundationpose_perception_pipeline/inference/detect.py b/src/foundationpose_perception_pipeline/inference/detect.py
++index 384809d..f8a7503 100644
++--- a/src/foundationpose_perception_pipeline/inference/detect.py
+++++ b/src/foundationpose_perception_pipeline/inference/detect.py
++@@ -1,20 +1,88 @@
++ #!/usr/bin/env python3
++ # SPDX-FileCopyrightText: Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
++ # SPDX-License-Identifier: Apache-2.0
++-"""Detection: text-prompted proposals from SAM3.
+++"""Detection: text-prompted (SAM3) or CAD-guided segmentation proposals.
++ 
++-One function today, and deliberately its own module: this is the seam a second detector would
++-plug into, and a `detect.py` that exists is a more obvious place to add one than a shared
++-`stages.py` that would have to be split first.
+++This module owns the detector-factory seam so the rest of the inference pipeline stays agnostic
+++to whether proposals come from text-prompted SAM3 or CAD-guided SAM 2.1 Tiny + DINOv2.
++ """
++ 
++ from __future__ import annotations
++ 
+++from pathlib import Path
++ from typing import Any
++ 
+++from foundationpose_perception_pipeline.config import DEFAULT_SAM3_RESOLUTION
+++
+++SEGMENTATION_BACKENDS: tuple[str, ...] = ("sam3", "cad_sam21_tiny")
+++
+++
+++def create_segmentation_processor(
+++    backend: str = "sam3",
+++    *,
+++    models_dir: Path | str | None = None,
+++    device: str = "cuda",
+++    confidence_threshold: float = 0.2,
+++    resolution: int = DEFAULT_SAM3_RESOLUTION,
+++    precision: str = "fp16",
+++    grid_size: int = 16,
+++    batch_size: int = 64,
+++    top_k: int = 5,
+++    min_depth_m: float | None = None,
+++    max_depth_m: float | None = None,
+++) -> Any:
+++    """Instantiate a TensorRT segmentation processor for ``backend`` via lazy import.
+++
+++    Args:
+++        backend: One of ``SEGMENTATION_BACKENDS`` (``"sam3"`` or ``"cad_sam21_tiny"``).
+++        models_dir: Root directory containing ONNX sources and cached TensorRT plans.
+++        device: CUDA device selector (``"cuda"`` or ``"cuda:<index>"``).
+++        confidence_threshold: Minimum proposal confidence score to keep.
+++        resolution: Fixed input size for SAM3 (ignored by CAD-guided backends).
+++        precision: TensorRT precision for CAD-guided backends (``"fp16"``, ``"bf16"``, ``"fp32"``).
+++        grid_size: AMG prompt grid size ``N`` (``N x N`` points) for CAD-guided backends.
+++        batch_size: Maximum decoder/descriptor batch size for CAD-guided backends.
+++        top_k: Maximum proposals per target kept by CAD-guided backends.
+++        min_depth_m: Optional minimum valid depth in meters for AMG point filtering.
+++        max_depth_m: Optional maximum valid depth in meters for AMG point filtering.
+++
+++    Returns:
+++        A configured ``Sam3TrtProcessor`` or ``CadGuidedTrtProcessor`` instance.
+++    """
+++    if backend not in SEGMENTATION_BACKENDS:
+++        raise ValueError(
+++            f"Unsupported segmentation backend: {backend!r}. Expected one of {SEGMENTATION_BACKENDS}."
+++        )
+++    if backend == "sam3":
+++        from foundationpose_perception_pipeline.inference.sam3.trt_processor import Sam3TrtProcessor
+++
+++        return Sam3TrtProcessor(
+++            models_dir=models_dir,
+++            resolution=resolution,
+++            device=device,
+++            confidence_threshold=confidence_threshold,
+++        )
+++
+++    from foundationpose_perception_pipeline.inference.cad_seg.trt_processor import (
+++        CadGuidedTrtProcessor,
+++    )
+++
+++    return CadGuidedTrtProcessor(
+++        backend_name=backend,
+++        models_dir=models_dir,
+++        device=device,
+++        confidence_threshold=confidence_threshold,
+++        precision=precision,
+++        grid_size=grid_size,
+++        batch_size=batch_size,
+++        top_k=top_k,
+++        min_depth_m=min_depth_m,
+++        max_depth_m=max_depth_m,
+++    )
+++
++ 
++ def base_text_state_from_prompt_state(prompt_state: dict[str, Any]) -> dict[str, Any]:
++-    """Extract the reusable SAM3 text-prompt state needed for box refinements."""
+++    """Extract the reusable prompt state needed for Pass 2 box refinements."""
++     return {
++         "original_height": prompt_state["original_height"],
++         "original_width": prompt_state["original_width"],
++diff --git a/src/foundationpose_perception_pipeline/inference/engine.py b/src/foundationpose_perception_pipeline/inference/engine.py
++index 8d096c1..854b380 100644
++--- a/src/foundationpose_perception_pipeline/inference/engine.py
+++++ b/src/foundationpose_perception_pipeline/inference/engine.py
++@@ -17,6 +17,7 @@ only ever a convenient place to find it.
++ from __future__ import annotations
++ 
++ import gc
+++import inspect
++ from dataclasses import dataclass
++ from pathlib import Path
++ from typing import Any
++@@ -26,6 +27,17 @@ import numpy as np
++ from foundationpose_perception_pipeline.inference.config import InferenceConfig
++ 
++ 
+++def _set_image_accepts_depth(processor: Any) -> bool:
+++    """Return True if ``processor.set_image`` accepts ``depth_m`` and ``camera_matrix`` kwargs."""
+++    try:
+++        params = inspect.signature(processor.set_image).parameters
+++    except (TypeError, ValueError):
+++        return True
+++    if any(param.kind == inspect.Parameter.VAR_KEYWORD for param in params.values()):
+++        return True
+++    return "depth_m" in params and "camera_matrix" in params
+++
+++
++ @dataclass
++ class TargetInference:
++     """Raw output of one target's inference pass, before anything is scored.
++@@ -106,10 +118,17 @@ class PoseEstimator:
++         self.pose_registry.close()
++         gc.collect()
++ 
++-    def begin_scene(self, image: Any, depth_image_size: tuple[int, int]) -> dict[str, Any]:
+++    def begin_scene(
+++        self,
+++        image: Any,
+++        depth_image_size: tuple[int, int],
+++        *,
+++        depth_m: np.ndarray | None = None,
+++        camera_matrix: np.ndarray | None = None,
+++    ) -> dict[str, Any]:
++         """Prepare for a new scene: size-check the pose context, embed the image once.
++ 
++-        The SAM3 image embedding is computed once per scene and reused by every target in it,
+++        The image embedding is computed once per scene and reused by every target in it,
++         which is why this is a separate call rather than part of `run_target`.
++         """
++         if self._active_pose_image_size != depth_image_size:
++@@ -117,6 +136,8 @@ class PoseEstimator:
++             self._active_pose_image_size = depth_image_size
++         if not self._retain_pose_context:
++             self._active_target_obj_id = None
+++        if hasattr(self.processor, "set_cad_prompt") and _set_image_accepts_depth(self.processor):
+++            return dict(self.processor.set_image(image, depth_m=depth_m, camera_matrix=camera_matrix))
++         return dict(self.processor.set_image(image))
++ 
++     def end_scene(self) -> None:
++@@ -153,10 +174,23 @@ class PoseEstimator:
++             self._release()
++             return self.pose_registry.get(self.dataset_root, target.dataset, target.obj_id, depth_image_size)
++ 
++-    def propose(self, prompt: str, image_state: dict[str, Any]) -> tuple[np.ndarray, np.ndarray, np.ndarray, Any]:
++-        """Run SAM3 for one text prompt against the scene's cached image embedding."""
+++    def propose(
+++        self,
+++        prompt: str,
+++        image_state: dict[str, Any],
+++        *,
+++        target: Any | None = None,
+++    ) -> tuple[np.ndarray, np.ndarray, np.ndarray, Any]:
+++        """Generate proposals for one target against the scene's cached image embedding."""
++         prompt_state = dict(image_state)
++-        prompt_state = self.processor.set_text_prompt(prompt=prompt, state=prompt_state)
+++        if hasattr(self.processor, "set_cad_prompt") and target is not None:
+++            vertices, faces = self.pose_renderer.mesh(target.dataset, target.obj_id)
+++            cad_key = f"{target.dataset}:{target.obj_id}"
+++            prompt_state = self.processor.set_cad_prompt(cad_key, vertices, faces, prompt_state)
+++        else:
+++            if hasattr(self.processor, "set_cad_prompt") and not hasattr(self.processor, "set_text_prompt"):
+++                raise ValueError("CAD-guided segmentation requires target=... in PoseEstimator.propose()")
+++            prompt_state = self.processor.set_text_prompt(prompt=prompt, state=prompt_state)
++         return (
++             prompt_state["boxes"],
++             prompt_state["scores"],
++diff --git a/src/foundationpose_perception_pipeline/inference/models.py b/src/foundationpose_perception_pipeline/inference/models.py
++index 17fe1a2..8fa6d8e 100644
++--- a/src/foundationpose_perception_pipeline/inference/models.py
+++++ b/src/foundationpose_perception_pipeline/inference/models.py
++@@ -17,11 +17,21 @@ SAM3_MODELS = {
++     "decoder": "sam3_mask_decoder",
++     "box_decoder": "sam3_box_decoder",
++ }
+++CAD_SEG_MODELS: dict[str, dict[str, str]] = {
+++    "cad_sam21_tiny": {
+++        "encoder": "sam21_tiny_image_encoder",
+++        "decoder": "sam21_tiny_mask_decoder",
+++        "descriptor": "dinov2_vits14",
+++    },
+++}
++ 
++ 
++ @dataclass(frozen=True)
++ class ModelPaths:
++-    """Use an explicit directory, MODELS_DIR, or the YAML models_dir setting.
+++    """Use an explicit directory, ``$PERCEPTION_PIPELINE_MODELS_DIR``, or ``defaults.yaml``'s ``models_dir``.
+++
+++    Entry points should resolve a profile's ``models_dir`` once and pass it explicitly; calling
+++    ``configured(None)`` falls back to ``models_dir_default()`` without reading ``sys.argv``.
++ 
++     Named plans are user-supplied overrides. Automatically built plans live in the
++     same cache directory with a fingerprint suffix; there is no directory search.
++diff --git a/src/foundationpose_perception_pipeline/inference/sam3/trt_processor.py b/src/foundationpose_perception_pipeline/inference/sam3/trt_processor.py
++index cee25e9..fbfa721 100644
++--- a/src/foundationpose_perception_pipeline/inference/sam3/trt_processor.py
+++++ b/src/foundationpose_perception_pipeline/inference/sam3/trt_processor.py
++@@ -13,6 +13,7 @@ import cv2
++ import numpy as np
++ from PIL import Image
++ 
+++from foundationpose_perception_pipeline.config import parse_cuda_device_id
++ from foundationpose_perception_pipeline.inference.models import SAM3_MODELS, ModelPaths
++ from foundationpose_perception_pipeline.inference.sam3.tokenizer import (
++     BPE_VOCAB_FILENAME,
++@@ -53,9 +54,10 @@ class Sam3TrtProcessor:
++     ):
++         if resolution != DEFAULT_SAM3_IMAGE_SIZE:
++             raise ValueError(f"SAM3 exports use a fixed {DEFAULT_SAM3_IMAGE_SIZE}x{DEFAULT_SAM3_IMAGE_SIZE} input, got {resolution}")
++-        if device != "cuda" and not (device.startswith("cuda:") and device[5:].isdigit()):
++-            raise ValueError("TensorRT SAM3 requires cuda or cuda:<device_id>")
++-        self.device_id = int(device.split(":")[1]) if ":" in device else DEFAULT_DEVICE_ID
+++        try:
+++            self.device_id = parse_cuda_device_id(device)
+++        except ValueError as exc:
+++            raise ValueError("TensorRT SAM3 requires cuda or cuda:<device_id>") from exc
++         self.resolution = int(resolution)
++         self.device = device
++         self.confidence_threshold = confidence_threshold
++@@ -104,7 +106,9 @@ class Sam3TrtProcessor:
++             raise ValueError("Must call set_image before set_text_prompt")
++ 
++         tokens_np = self.tokenizer.tokenize([prompt], context_length=DEFAULT_CONTEXT_LENGTH)
++-        t_out = self.t_engine.infer({"input_ids": tokens_np}, device_outputs=True)
+++        # Materialize text features as owned host arrays (~32 KiB) rather than borrowed device views
+++        # so running a second prompt never expires an earlier prompt state's `lang_feat`/`lang_mask`.
+++        t_out = self.t_engine.infer({"input_ids": tokens_np})
++ 
++         # A new dict per prompt: `backbone_out` is shared with the image state and earlier prompts.
++         state["backbone_out"] = {**state["backbone_out"], "lang_feat": t_out["lang_feat"], "lang_mask": t_out["lang_mask"]}
++@@ -119,7 +123,7 @@ class Sam3TrtProcessor:
++         lang_mask = v_out.get("lang_mask")
++         if lang_feat is None or lang_mask is None:
++             dummy = self.tokenizer.tokenize(["visual"], context_length=DEFAULT_CONTEXT_LENGTH)
++-            t_out = self.t_engine.infer({"input_ids": dummy}, device_outputs=True)
+++            t_out = self.t_engine.infer({"input_ids": dummy})
++             lang_feat, lang_mask = t_out["lang_feat"], t_out["lang_mask"]
++ 
++         state["backbone_out"] = {**v_out, "lang_feat": lang_feat, "lang_mask": lang_mask}
++@@ -150,13 +154,16 @@ class Sam3TrtProcessor:
++         scores = _sigmoid(pred_logits.reshape(-1))
++         presence = _sigmoid(d_out["presence_logit"].reshape(-1)[0])
++         scores *= presence
++-        top_5_scores = sorted([f"{s:.4f}" for s in scores], reverse=True)[:5]
+++        log_info = logger.isEnabledFor(logging.INFO)
++         max_score = float(np.max(scores)) if len(scores) > 0 else 0.0
++-        logger.info("[SAM3 Postprocess] BEFORE threshold filtering: count=%d, presence=%.4f, max_score=%.4f, top_5=%s", len(scores), presence, max_score, top_5_scores)
+++        if log_info:
+++            top_5_scores = [f"{s:.4f}" for s in np.sort(scores)[::-1][:5]]
+++            logger.info("[SAM3 Postprocess] BEFORE threshold filtering: count=%d, presence=%.4f, max_score=%.4f, top_5=%s", len(scores), presence, max_score, top_5_scores)
++ 
++         valid = scores > self.confidence_threshold
++         if not np.any(valid):
++-            logger.info("[SAM3 Postprocess] AFTER threshold filtering (threshold=%.4f): 0 / %d proposals survived (max raw score was %.4f)", self.confidence_threshold, len(scores), max_score)
+++            if log_info:
+++                logger.info("[SAM3 Postprocess] AFTER threshold filtering (threshold=%.4f): 0 / %d proposals survived (max raw score was %.4f)", self.confidence_threshold, len(scores), max_score)
++             return (
++                 np.zeros((0, 4), dtype=np.float32),
++                 np.zeros((0,), dtype=np.float32),
++@@ -166,8 +173,9 @@ class Sam3TrtProcessor:
++         valid_boxes = pred_boxes[valid]
++         valid_scores = scores[valid]
++         valid_masks = pred_masks[valid]
++-        surviving_scores = [f"{s:.4f}" for s in valid_scores]
++-        logger.info("[SAM3 Postprocess] AFTER threshold filtering (threshold=%.4f): %d / %d proposals survived. Surviving scores: %s", self.confidence_threshold, len(valid_scores), len(scores), surviving_scores)
+++        if log_info:
+++            surviving_scores = [f"{s:.4f}" for s in valid_scores]
+++            logger.info("[SAM3 Postprocess] AFTER threshold filtering (threshold=%.4f): %d / %d proposals survived. Surviving scores: %s", self.confidence_threshold, len(valid_scores), len(scores), surviving_scores)
++ 
++         xyxy = np.zeros_like(valid_boxes)
++         xyxy[:, 0] = (valid_boxes[:, 0] - valid_boxes[:, 2] / 2.0) * width
++diff --git a/src/foundationpose_perception_pipeline/inference/source.py b/src/foundationpose_perception_pipeline/inference/source.py
++index 2a6f173..3d871b9 100644
++--- a/src/foundationpose_perception_pipeline/inference/source.py
+++++ b/src/foundationpose_perception_pipeline/inference/source.py
++@@ -94,17 +94,22 @@ def provide_predicted_depth(
++     scene_dir: Path,
++     depth_dir: Path,
++     args: Any,
+++    models_dir: Path | str | None = None,
++     **_ignored: Any,
++ ) -> np.ndarray:
++     """Predict depth from the scene's stereo pair, through the resolved depth backend."""
+++    from foundationpose_perception_pipeline.config import parse_cuda_device_id
++     from foundationpose_perception_pipeline.inference.depth import backend_options, generate_scene_depth
++ 
+++    device = getattr(args, "device", "cuda")
++     generate_scene_depth(
++         scene_dir=scene_dir,
++         depth_dir=depth_dir,
++         max_width=args.foundation_stereo_max_width,
++         fixed_height=args.foundation_stereo_fixed_height,
++         model=args.foundation_stereo_model,
+++        device_id=parse_cuda_device_id(device),
+++        models_dir=models_dir,
++         overwrite=args.overwrite_depth,
++         backend=getattr(args, "depth_backend", "auto"),
++         min_working_distance_m=args.min_working_distance_m,
++diff --git a/src/foundationpose_perception_pipeline/inference/stereo/build.py b/src/foundationpose_perception_pipeline/inference/stereo/build.py
++index 9cd23d0..c3906d9 100644
++--- a/src/foundationpose_perception_pipeline/inference/stereo/build.py
+++++ b/src/foundationpose_perception_pipeline/inference/stereo/build.py
++@@ -60,24 +60,24 @@ def _input_profiles(profile: ShapeProfile):
++ 
++ def engine_path_for(
++     onnx_path: Path, profile: ShapeProfile, precision: str, models_dir: Path | None = None, *,
++-    workspace_mb: int | None = None, tf32: bool = True,
+++    workspace_mb: int | None = None, tf32: bool = True, device_id: int = 0,
++ ) -> Path:
++     """Resolve the same cache key used by prebuilding and automatic compilation."""
++     return engine_path_for_model(
++         onnx_path, profiles=_input_profiles(profile), precision=precision,
++-        models_dir=models_dir, workspace_mb=workspace_mb, tf32=tf32,
+++        models_dir=models_dir, workspace_mb=workspace_mb, tf32=tf32, device_id=device_id,
++     )
++ 
++ 
++ def build_engine(
++     onnx_path: Path | str, *, profile: ShapeProfile, precision: str = "fp32",
++     models_dir: Path | None = None, workspace_mb: int | None = None,
++-    tf32: bool = True, force: bool = False,
+++    tf32: bool = True, device_id: int = 0, force: bool = False,
++ ) -> Path:
++     """Build or reuse a stereo plan; the runtime uses the same builder and cache."""
++     return build_cached_engine(
++         onnx_path, profiles=_input_profiles(profile), precision=precision,
++-        models_dir=models_dir, workspace_mb=workspace_mb, tf32=tf32, force=force,
+++        models_dir=models_dir, workspace_mb=workspace_mb, tf32=tf32, device_id=device_id, force=force,
++     )
++ 
++ 
++diff --git a/src/foundationpose_perception_pipeline/inference/stereo/depth.py b/src/foundationpose_perception_pipeline/inference/stereo/depth.py
++index b88491b..b845c49 100644
++--- a/src/foundationpose_perception_pipeline/inference/stereo/depth.py
+++++ b/src/foundationpose_perception_pipeline/inference/stereo/depth.py
++@@ -646,11 +646,24 @@ def write_scene_depth(result: SceneDepth, out_dir: Path, save_vis: bool = False)
++ 
++ def main(argv: list[str] | None = None) -> None:
++     """One-scene CLI, for debugging and for running this path in its own process."""
+++    from foundationpose_perception_pipeline.config import models_dir_default, parse_cuda_device_id
+++
++     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
++     parser.add_argument("--scene-dir", type=Path, required=True)
++     parser.add_argument("--out-dir", type=Path, required=True)
++-    parser.add_argument("--engine", type=Path, default=None,
++-                        help="ONNX or TensorRT plan; defaults to the stereo model under MODELS_DIR.")
+++    parser.add_argument(
+++        "--engine",
+++        type=Path,
+++        default=None,
+++        help="ONNX or TensorRT plan; defaults to the conventional stereo model under --models-dir.",
+++    )
+++    parser.add_argument(
+++        "--models-dir",
+++        type=Path,
+++        default=models_dir_default(),
+++        help="Model root holding the stereo ONNX and engine_cache/ (overrides $PERCEPTION_PIPELINE_MODELS_DIR).",
+++    )
+++    parser.add_argument("--device", default="cuda", help="CUDA device ('cuda' or 'cuda:<index>').")
++     parser.add_argument("--base-camera", type=int, default=0)
++     parser.add_argument("--partner-camera", type=int, default=None, help="Override pair selection.")
++     parser.add_argument("--max-width", type=int, default=DEFAULT_MAX_WIDTH)
++@@ -670,7 +683,13 @@ def main(argv: list[str] | None = None) -> None:
++ 
++     result = scene_depth(
++         args.scene_dir,
++-        engine=load_engine(args.engine, max_width=args.max_width, fixed_height=args.fixed_height),
+++        engine=load_engine(
+++            args.engine,
+++            max_width=args.max_width,
+++            fixed_height=args.fixed_height,
+++            device_id=parse_cuda_device_id(args.device),
+++            models_dir=args.models_dir,
+++        ),
++         base_camera=args.base_camera,
++         partner_camera=args.partner_camera,
++         max_width=args.max_width,
++diff --git a/src/foundationpose_perception_pipeline/inference/stereo/trt_processor.py b/src/foundationpose_perception_pipeline/inference/stereo/trt_processor.py
++index ff4ade9..2b2d0a0 100644
++--- a/src/foundationpose_perception_pipeline/inference/stereo/trt_processor.py
+++++ b/src/foundationpose_perception_pipeline/inference/stereo/trt_processor.py
++@@ -42,10 +42,12 @@ class FoundationStereoTrtProcessor:
++         max_width: int = DEFAULT_STEREO_MAX_WIDTH,
++         fixed_height: int | None = None,
++         device_id: int = DEFAULT_DEVICE_ID,
+++        models_dir: Path | str | None = None,
++     ):
+++        self.models_dir = ModelPaths.configured(models_dir).root
++         self.model_path = (
++             Path(model_path).expanduser().resolve() if model_path is not None
++-            else ModelPaths.configured().preferred(STEREO_MODEL)
+++            else ModelPaths(self.models_dir).preferred(STEREO_MODEL)
++         )
++         self.engine_path = self.model_path
++         self.engine = None
++@@ -55,7 +57,7 @@ class FoundationStereoTrtProcessor:
++         self.device_id = device_id
++         self.fixed_hw = (fixed_height, max_width) if fixed_height is not None else None
++         if self.model_path.suffix.lower() != ".onnx":
++-            self.engine = TRTEngine(self.engine_path, device_id=device_id)
+++            self.engine = TRTEngine(self.engine_path, device_id=device_id, models_dir=self.models_dir)
++             shape = tuple(self.engine.engine.get_tensor_shape("left_image"))
++             if any(dim < 0 for dim in shape):
++                 minimum, _, maximum = self.engine.engine.get_tensor_profile_shape("left_image", 0)
++@@ -90,12 +92,28 @@ class FoundationStereoTrtProcessor:
++         feed = {"left_image": tensor_l, "right_image": tensor_r}
++         if self.model_path.suffix.lower() == ".onnx" and self._input_shape != tensor_l.shape:
++             if self.engine is not None:
+++                logger.warning(
+++                    "FoundationStereo input shape changed from %s to %s in ONNX mode; loading or "
+++                    "compiling a new static plan (may take several minutes on a cache miss). "
+++                    "For multi-rig datasets, prebuild a dynamic plan with "
+++                    "`tools/build_stereo_engine.py --min HxW --opt HxW --max HxW`.",
+++                    self._input_shape,
+++                    tensor_l.shape,
+++                )
++                 self.engine.release()
++                 self.engine = None
+++            else:
+++                logger.info(
+++                    "Preparing static FoundationStereo TensorRT plan for %s at shape %s "
+++                    "(first run on this shape compiles the engine and may take several minutes).",
+++                    self.model_path.name,
+++                    tensor_l.shape,
+++                )
++             self.engine = TRTEngine(
++                 self.model_path,
++                 input_shapes={name: value.shape for name, value in feed.items()},
++                 device_id=self.device_id,
+++                models_dir=self.models_dir,
++             )
++             self.engine_path = self.engine.engine_path
++             self._input_shape = tensor_l.shape
++@@ -122,11 +140,13 @@ def load_engine(
++     max_width: int = DEFAULT_STEREO_MAX_WIDTH,
++     fixed_height: int | None = None,
++     device_id: int = DEFAULT_DEVICE_ID,
+++    models_dir: Path | str | None = None,
++ ) -> FoundationStereoTrtProcessor:
++     """Load or reuse a FoundationStereo TensorRT processor."""
+++    resolved_models_dir = ModelPaths.configured(models_dir).root
++     path = (
++         Path(engine_path).expanduser().resolve() if engine_path is not None
++-        else ModelPaths.configured().preferred(STEREO_MODEL)
+++        else ModelPaths(resolved_models_dir).preferred(STEREO_MODEL)
++     )
++     for eng in _LOADED_ENGINES:
++         if (
++@@ -134,6 +154,7 @@ def load_engine(
++             and eng.max_width == max_width
++             and eng.fixed_height == fixed_height
++             and eng.device_id == device_id
+++            and eng.models_dir == resolved_models_dir
++         ):
++             return eng
++     proc = FoundationStereoTrtProcessor(
++@@ -141,6 +162,7 @@ def load_engine(
++         max_width=max_width,
++         fixed_height=fixed_height,
++         device_id=device_id,
+++        models_dir=resolved_models_dir,
++     )
++     _LOADED_ENGINES.append(proc)
++     return proc
++diff --git a/src/foundationpose_perception_pipeline/inference/trt.py b/src/foundationpose_perception_pipeline/inference/trt.py
++index f2714b8..460e3b7 100644
++--- a/src/foundationpose_perception_pipeline/inference/trt.py
+++++ b/src/foundationpose_perception_pipeline/inference/trt.py
++@@ -14,10 +14,37 @@ import numpy as np
++ import tensorrt as trt
++ from cuda.bindings import runtime as cudart
++ 
++-from foundationpose_perception_pipeline.inference.trt_build import build_cached_engine
+++from foundationpose_perception_pipeline.inference.trt_build import (
+++    DEFAULT_PRECISION,
+++    build_cached_engine,
+++)
++ 
++ DEFAULT_DEVICE_ID: int = 0
++ MIN_ALLOCATION_BYTES: int = 1
+++BF16_DTYPE_TAG: str = "bfloat16"
+++BF16_ITEMSIZE: int = 2
+++
+++
+++def _fp32_to_bf16(arr: np.ndarray) -> np.ndarray:
+++    """Convert a float32-compatible array to IEEE bfloat16 bit patterns (round-to-nearest-even)."""
+++    bits = np.ascontiguousarray(arr, dtype=np.float32).view(np.uint32)
+++    is_nan = (bits & 0x7FFFFFFF) > 0x7F800000
+++    rounding = np.uint32(0x7FFF) + ((bits >> np.uint32(16)) & np.uint32(1))
+++    rounded = np.where(is_nan, bits | np.uint32(0x00400000), bits + rounding)
+++    return (rounded >> np.uint32(16)).astype(np.uint16)
+++
+++
+++def _bf16_to_fp32(bits: np.ndarray) -> np.ndarray:
+++    """Promote uint16 bfloat16 bit patterns back to float32."""
+++    return (np.ascontiguousarray(bits, dtype=np.uint16).astype(np.uint32) << np.uint32(16)).view(np.float32)
+++
+++
+++def _tensor_dtype_spec(trt_dtype: Any) -> tuple[np.dtype | str, int, bool]:
+++    """Return `(dtype_token, itemsize, is_bf16)` without failing in `trt.nptype` on BF16."""
+++    if trt_dtype == trt.DataType.BF16:
+++        return BF16_DTYPE_TAG, BF16_ITEMSIZE, True
+++    np_dtype = np.dtype(trt.nptype(trt_dtype))
+++    return np_dtype, np_dtype.itemsize, False
++ 
++ 
++ def _cuda_check(result: tuple[Any, ...]) -> Any:
++@@ -38,7 +65,7 @@ class DeviceTensor:
++ 
++     ptr: int
++     shape: tuple[int, ...]
++-    dtype: np.dtype
+++    dtype: np.dtype | str
++     owner: TRTEngine
++     generation: int
++ 
++@@ -55,10 +82,27 @@ class TRTEngine:
++     """
++ 
++     def __init__(
++-        self, engine_path: Path | str, device_id: int = DEFAULT_DEVICE_ID, *,
+++        self,
+++        engine_path: Path | str,
+++        device_id: int = DEFAULT_DEVICE_ID,
+++        *,
++         input_shapes: dict[str, tuple[int, ...]] | None = None,
+++        profiles: dict[str, tuple[tuple[int, ...], ...]] | None = None,
+++        precision: str = DEFAULT_PRECISION,
++         models_dir: Path | str | None = None,
++     ):
+++        """Load a TensorRT plan or compile one from an ONNX source.
+++
+++        Args:
+++            engine_path: Path to a precompiled ``.plan`` or an ``.onnx`` source.
+++            device_id: CUDA device index used for engine compilation and execution.
+++            input_shapes: Optional static input shapes ``{name: shape}`` for ONNX compilation.
+++                Mutually exclusive with ``profiles``.
+++            profiles: Optional dynamic optimization profiles ``{name: (min, opt, max)}`` for ONNX
+++                compilation. Mutually exclusive with ``input_shapes``.
+++            precision: TensorRT builder precision (``"fp32"``, ``"fp16"``, or ``"bf16"``).
+++            models_dir: Optional models root directory whose ``engine_cache`` stores compiled plans.
+++        """
++         self.engine_path = Path(engine_path).expanduser().resolve()
++         self._buffers: dict[str, tuple[int, int]] = {}
++         self._generation = 0
++@@ -72,7 +116,12 @@ class TRTEngine:
++ 
++         if self.engine_path.suffix.lower() == ".onnx":
++             self.engine_path = build_cached_engine(
++-                self.engine_path, input_shapes=input_shapes, device_id=device_id, models_dir=models_dir
+++                self.engine_path,
+++                input_shapes=input_shapes,
+++                profiles=profiles,
+++                precision=precision,
+++                device_id=device_id,
+++                models_dir=models_dir,
++             )
++ 
++         if self.engine_path.exists() and self.engine_path.stat().st_size > 0:
++@@ -123,7 +172,7 @@ class TRTEngine:
++         self._generation += 1
++         for name in self.input_names:
++             value = feed_dict[name]
++-            dtype = np.dtype(trt.nptype(self.engine.get_tensor_dtype(name)))
+++            dtype, _, is_bf16 = _tensor_dtype_spec(self.engine.get_tensor_dtype(name))
++             if isinstance(value, DeviceTensor):
++                 value.validate()
++                 if value.owner.device_id != self.device_id:
++@@ -132,7 +181,7 @@ class TRTEngine:
++                     raise ValueError(f"Input {name} expects {dtype}, got device tensor {value.dtype}")
++                 shape, d_buf = value.shape, value.ptr
++             else:
++-                arr = np.ascontiguousarray(value, dtype=dtype)
+++                arr = _fp32_to_bf16(value) if is_bf16 else np.ascontiguousarray(value, dtype=dtype)
++                 shape = arr.shape
++                 d_buf = self._get_buffer(name, arr.nbytes)
++                 _cuda_check(cudart.cudaMemcpy(
++@@ -144,18 +193,22 @@ class TRTEngine:
++                 raise RuntimeError(f"Failed to bind input {name}")
++ 
++         outputs: dict[str, np.ndarray | DeviceTensor] = {}
+++        bf16_outputs: set[str] = set()
++         for name in self.output_names:
++             shape = tuple(self.context.get_tensor_shape(name))
++             if any(dim < 0 for dim in shape):
++                 raise ValueError(f"Unresolved output shape for {name}: {shape}")
++-            dtype = np.dtype(trt.nptype(self.engine.get_tensor_dtype(name)))
++-            d_buf = self._get_buffer(name, int(np.prod(shape)) * dtype.itemsize)
+++            dtype, itemsize, is_bf16 = _tensor_dtype_spec(self.engine.get_tensor_dtype(name))
+++            d_buf = self._get_buffer(name, int(np.prod(shape)) * itemsize)
++             if not self.context.set_tensor_address(name, d_buf):
++                 raise RuntimeError(f"Failed to bind output {name}")
++-            outputs[name] = (
++-                DeviceTensor(d_buf, shape, dtype, self, self._generation)
++-                if device_outputs else np.empty(shape, dtype=dtype)
++-            )
+++            if device_outputs:
+++                outputs[name] = DeviceTensor(d_buf, shape, dtype, self, self._generation)
+++            elif is_bf16:
+++                outputs[name] = np.empty(shape, dtype=np.uint16)
+++                bf16_outputs.add(name)
+++            else:
+++                outputs[name] = np.empty(shape, dtype=dtype)
++ 
++         if not self.context.execute_async_v3(self.stream):
++             raise RuntimeError(f"TensorRT execution failed: {self.engine_path}")
++@@ -168,22 +221,41 @@ class TRTEngine:
++                 _cuda_check(cudart.cudaMemcpy(
++                     out_arr.ctypes.data, d_buf, out_arr.nbytes, cudart.cudaMemcpyKind.cudaMemcpyDeviceToHost
++                 ))
+++                if name in bf16_outputs:
+++                    outputs[name] = _bf16_to_fp32(out_arr)
++ 
++         return outputs
++ 
++     def release(self) -> None:
++         self._generation += 1
++-        _cuda_check(cudart.cudaSetDevice(self.device_id))
++-        for ptr, _ in self._buffers.values():
++-            _cuda_check(cudart.cudaFree(ptr))
+++        first_error: Exception | None = None
+++
+++        def _capture(fn: Any, *args: Any) -> None:
+++            nonlocal first_error
+++            try:
+++                _cuda_check(fn(*args))
+++            except Exception as exc:  # noqa: BLE001 -- drain every CUDA resource before re-raising
+++                if first_error is None:
+++                    first_error = exc
+++
+++        buffers = list(self._buffers.values())
++         self._buffers.clear()
++-        if hasattr(self, "stream") and self.stream:
++-            _cuda_check(cudart.cudaStreamDestroy(self.stream))
++-            self.stream = 0
+++        stream = getattr(self, "stream", 0)
+++        self.stream = 0
+++        try:
+++            if buffers or stream:
+++                _capture(cudart.cudaSetDevice, self.device_id)
+++            for ptr, _ in buffers:
+++                _capture(cudart.cudaFree, ptr)
+++            if stream:
+++                _capture(cudart.cudaStreamDestroy, stream)
+++        finally:
+++            self.context = None
+++            self.engine = None
+++            self._runtime = None
++ 
++-        self.context = None
++-        self.engine = None
++-        self._runtime = None
+++        if first_error is not None:
+++            raise first_error
++ 
++     def __del__(self) -> None:
++         # Explicit release reports errors; destructors may run during CUDA teardown.
++diff --git a/src/foundationpose_perception_pipeline/inference/trt_build.py b/src/foundationpose_perception_pipeline/inference/trt_build.py
++index d1188e1..24fef16 100644
++--- a/src/foundationpose_perception_pipeline/inference/trt_build.py
+++++ b/src/foundationpose_perception_pipeline/inference/trt_build.py
++@@ -8,8 +8,12 @@ GPU dependencies are imported only when a build or cache lookup is requested.
++ 
++ from __future__ import annotations
++ 
+++import errno
++ import hashlib
+++import io
++ import json
+++import os
+++from contextlib import suppress
++ from pathlib import Path
++ 
++ from foundationpose_perception_pipeline.inference.models import ModelPaths
++@@ -20,6 +24,8 @@ FINGERPRINT_LENGTH: int = 20
++ DEFAULT_PRECISION: str = "fp32"
++ SUPPORTED_PRECISIONS: tuple[str, ...] = ("fp32", "fp16", "bf16")
++ DEFAULT_DEVICE_ID: int = 0
+++_ONNX_DATA_LOCATION_EXTERNAL: int = 1
+++_VC_PLUGIN_NAME: str = "libnvinfer_vc_plugin"
++ 
++ Shape = tuple[int, ...]
++ Profiles = dict[str, tuple[Shape, Shape, Shape]]
++@@ -62,35 +68,363 @@ def _key_spec(
++     }
++ 
++ 
++-def _file_digest(path: Path) -> str:
+++def _read_varint(stream: io.BufferedReader, limit: int) -> int | None:
+++    value = 0
+++    shift = 0
+++    while stream.tell() < limit:
+++        raw = stream.read(1)
+++        if not raw:
+++            return None
+++        byte = raw[0]
+++        value |= (byte & 0x7F) << shift
+++        if not (byte & 0x80):
+++            return value
+++        shift += 7
+++        if shift > 63:
+++            return None
+++    return None
+++
+++
+++def _skip_field(stream: io.BufferedReader, wire_type: int, limit: int) -> bool:
+++    if wire_type == 0:
+++        return _read_varint(stream, limit) is not None
+++    if wire_type == 1:
+++        if stream.tell() + 8 > limit:
+++            return False
+++        stream.seek(8, os.SEEK_CUR)
+++        return True
+++    if wire_type == 2:
+++        length = _read_varint(stream, limit)
+++        if length is None or stream.tell() + length > limit:
+++            return False
+++        stream.seek(length, os.SEEK_CUR)
+++        return True
+++    if wire_type == 5:
+++        if stream.tell() + 4 > limit:
+++            return False
+++        stream.seek(4, os.SEEK_CUR)
+++        return True
+++    return False
+++
+++
+++def _iter_fields(stream: io.BufferedReader, limit: int):
+++    while stream.tell() < limit:
+++        tag = _read_varint(stream, limit)
+++        if tag is None or tag == 0:
+++            return
+++        yield tag >> 3, tag & 0x07
+++
+++
+++def _read_kv_entry(data: bytes) -> tuple[str, str]:
+++    buf = io.BufferedReader(io.BytesIO(data))
+++    key = value = ""
+++    limit = len(data)
+++    for field_num, wire_type in _iter_fields(buf, limit):
+++        if wire_type == 2 and field_num in (1, 2):
+++            length = _read_varint(buf, limit)
+++            if length is None or buf.tell() + length > limit:
+++                break
+++            text = buf.read(length).decode("utf-8", errors="strict")
+++            if field_num == 1:
+++                key = text
+++            else:
+++                value = text
+++        elif not _skip_field(buf, wire_type, limit):
+++            break
+++    return key, value
+++
+++
+++def _scan_tensor_proto(stream: io.BufferedReader, limit: int, locations: set[str]) -> None:
+++    data_location = 0
+++    location: str | None = None
+++    for field_num, wire_type in _iter_fields(stream, limit):
+++        if field_num == 13 and wire_type == 2:  # TensorProto.external_data
+++            length = _read_varint(stream, limit)
+++            if length is None or stream.tell() + length > limit:
+++                return
+++            key, value = _read_kv_entry(stream.read(length))
+++            if key == "location" and value:
+++                location = value
+++        elif field_num == 14 and wire_type == 0:  # TensorProto.data_location
+++            val = _read_varint(stream, limit)
+++            if val is None:
+++                return
+++            data_location = val
+++        elif not _skip_field(stream, wire_type, limit):
+++            return
+++    if data_location == _ONNX_DATA_LOCATION_EXTERNAL and location is not None:
+++        locations.add(location)
+++
+++
+++def _scan_sparse_tensor_proto(stream: io.BufferedReader, limit: int, locations: set[str]) -> None:
+++    for field_num, wire_type in _iter_fields(stream, limit):
+++        if field_num in (1, 2) and wire_type == 2:  # SparseTensorProto.{values,indices}
+++            length = _read_varint(stream, limit)
+++            if length is None or stream.tell() + length > limit:
+++                return
+++            sub_end = stream.tell() + length
+++            _scan_tensor_proto(stream, sub_end, locations)
+++            stream.seek(sub_end)
+++        elif not _skip_field(stream, wire_type, limit):
+++            return
+++
+++
+++def _scan_attribute_proto(stream: io.BufferedReader, limit: int, locations: set[str]) -> None:
+++    for field_num, wire_type in _iter_fields(stream, limit):
+++        if field_num in (5, 10) and wire_type == 2:  # AttributeProto.{t,tensors}
+++            length = _read_varint(stream, limit)
+++            if length is None or stream.tell() + length > limit:
+++                return
+++            sub_end = stream.tell() + length
+++            _scan_tensor_proto(stream, sub_end, locations)
+++            stream.seek(sub_end)
+++        elif field_num in (6, 11) and wire_type == 2:  # AttributeProto.{g,graphs}
+++            length = _read_varint(stream, limit)
+++            if length is None or stream.tell() + length > limit:
+++                return
+++            sub_end = stream.tell() + length
+++            _scan_graph_proto(stream, sub_end, locations)
+++            stream.seek(sub_end)
+++        elif not _skip_field(stream, wire_type, limit):
+++            return
+++
+++
+++def _scan_node_proto(stream: io.BufferedReader, limit: int, locations: set[str]) -> None:
+++    for field_num, wire_type in _iter_fields(stream, limit):
+++        if field_num == 5 and wire_type == 2:  # NodeProto.attribute
+++            length = _read_varint(stream, limit)
+++            if length is None or stream.tell() + length > limit:
+++                return
+++            sub_end = stream.tell() + length
+++            _scan_attribute_proto(stream, sub_end, locations)
+++            stream.seek(sub_end)
+++        elif not _skip_field(stream, wire_type, limit):
+++            return
+++
+++
+++def _scan_graph_proto(stream: io.BufferedReader, limit: int, locations: set[str]) -> None:
+++    for field_num, wire_type in _iter_fields(stream, limit):
+++        if field_num == 1 and wire_type == 2:  # GraphProto.node
+++            length = _read_varint(stream, limit)
+++            if length is None or stream.tell() + length > limit:
+++                return
+++            sub_end = stream.tell() + length
+++            _scan_node_proto(stream, sub_end, locations)
+++            stream.seek(sub_end)
+++        elif field_num == 5 and wire_type == 2:  # GraphProto.initializer
+++            length = _read_varint(stream, limit)
+++            if length is None or stream.tell() + length > limit:
+++                return
+++            sub_end = stream.tell() + length
+++            _scan_tensor_proto(stream, sub_end, locations)
+++            stream.seek(sub_end)
+++        elif field_num == 15 and wire_type == 2:  # GraphProto.sparse_initializer
+++            length = _read_varint(stream, limit)
+++            if length is None or stream.tell() + length > limit:
+++                return
+++            sub_end = stream.tell() + length
+++            _scan_sparse_tensor_proto(stream, sub_end, locations)
+++            stream.seek(sub_end)
+++        elif not _skip_field(stream, wire_type, limit):
+++            return
+++
+++
+++def _external_weight_locations(source: Path) -> list[str]:
+++    """Read relative external-data paths recorded inside an ONNX ModelProto without loading raw tensors.
+++
+++    Streams protobuf fields with `seek()` over inline `raw_data`, so multi-gigabyte models inspect in
+++    milliseconds without requiring the `onnx` package.
+++    """
+++    locations: set[str] = set()
+++    file_size = source.stat().st_size
+++    try:
+++        with source.open("rb") as stream:
+++            for field_num, wire_type in _iter_fields(stream, file_size):
+++                if field_num == 7 and wire_type == 2:  # ModelProto.graph
+++                    length = _read_varint(stream, file_size)
+++                    if length is None or stream.tell() + length > file_size:
+++                        break
+++                    sub_end = stream.tell() + length
+++                    _scan_graph_proto(stream, sub_end, locations)
+++                    stream.seek(sub_end)
+++                elif not _skip_field(stream, wire_type, file_size):
+++                    break
+++    except (OSError, UnicodeDecodeError):
+++        return []
+++    return sorted(locations)
+++
+++
+++def _source_files(source: Path) -> list[tuple[str, Path]]:
+++    """Return `(relative_key, resolved_path)` for the ONNX file and every referenced external data file."""
+++    base = source.parent.resolve()
+++    files: dict[str, Path] = {source.name: source}
+++    for loc in _external_weight_locations(source):
+++        candidate = (base / loc).resolve()
+++        if not candidate.is_relative_to(base):
+++            raise ValueError(f"ONNX external weight path {loc!r} escapes {base}")
+++        rel = candidate.relative_to(base).as_posix()
+++        files[rel] = candidate
+++    conventional = source.with_name(source.name + "_data")
+++    if conventional.is_file():
+++        files.setdefault(conventional.name, conventional)
+++    return sorted(files.items())
+++
+++
+++_FileStatEntry = dict[str, int | str]
+++_FileIdentity = tuple[tuple[str, int, int, int, int, int], ...]
+++_READ_ONLY_ERRNOS = frozenset({errno.EACCES, errno.EPERM, errno.EROFS})
+++
+++
+++def _snapshot_files(files: list[tuple[str, Path]]) -> tuple[list[_FileStatEntry], _FileIdentity]:
+++    """Capture `(sidecar_entries, strict_identity)` before or after hashing to detect mid-hash writes."""
+++    entries: list[_FileStatEntry] = []
+++    ident: list[tuple[str, int, int, int, int, int]] = []
+++    for rel, path in files:
+++        stat = path.stat()
+++        entries.append({"path": rel, "size": stat.st_size, "mtime_ns": stat.st_mtime_ns})
+++        ident.append((rel, stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns))
+++    return entries, tuple(ident)
+++
+++
+++def _digest_files_with_legacy(
+++    files: list[tuple[str, Path]], source: Path | None = None, *, include_legacy: bool = False
+++) -> tuple[str, str | None]:
+++    """Compute the canonical digest and (optionally) the pre-`source_files` raw concat digest in one pass."""
++     digest = hashlib.sha256()
++-    with path.open("rb") as handle:
++-        for chunk in iter(lambda: handle.read(CHUNK_SIZE_BYTES), b""):
++-            digest.update(chunk)
++-    external = path.with_name(path.name + "_data")
++-    if external.is_file():
++-        with external.open("rb") as handle:
+++    if len(files) == 1:
+++        with files[0][1].open("rb") as handle:
+++            for chunk in iter(lambda: handle.read(CHUNK_SIZE_BYTES), b""):
+++                digest.update(chunk)
+++        return digest.hexdigest(), None
+++
+++    want_legacy = (
+++        include_legacy
+++        and source is not None
+++        and len(files) == 2
+++        and [rel for rel, _ in files] == [source.name, source.name + "_data"]
+++    )
+++    legacy = hashlib.sha256() if want_legacy else None
+++    digest.update(b"onnx-multi-v1\0")
+++    for rel, file_path in files:
+++        header = rel.encode("utf-8")
+++        digest.update(len(header).to_bytes(4, "big"))
+++        digest.update(header)
+++        stat = file_path.stat()
+++        digest.update(stat.st_size.to_bytes(8, "big"))
+++        with file_path.open("rb") as handle:
++             for chunk in iter(lambda: handle.read(CHUNK_SIZE_BYTES), b""):
++                 digest.update(chunk)
++-    return digest.hexdigest()
+++                if legacy is not None:
+++                    legacy.update(chunk)
+++    return digest.hexdigest(), (legacy.hexdigest() if legacy is not None else None)
+++
+++
+++def _digest_files(files: list[tuple[str, Path]]) -> str:
+++    return _digest_files_with_legacy(files)[0]
+++
+++
+++def _file_digest(path: Path) -> str:
+++    return _digest_files(_source_files(path))
+++
+++
+++def _refresh_sidecar_stats(
+++    sidecar: Path,
+++    recorded: dict,
+++    source_name: str,
+++    entries: list[_FileStatEntry],
+++    *,
+++    model_sha256: str | None = None,
+++) -> None:
+++    """Persist pre-captured stat metadata atomically after a verified digest match (best-effort)."""
+++    import tempfile
+++
+++    source_entry = next((entry for entry in entries if entry["path"] == source_name), None)
+++    if source_entry is None:
+++        return
+++    updated = dict(
+++        recorded,
+++        model_sha256=model_sha256 or recorded["model_sha256"],
+++        model_size=source_entry["size"],
+++        model_mtime_ns=source_entry["mtime_ns"],
+++        source_files=entries,
+++    )
+++    payload = json.dumps(updated, indent=2)
+++    temporary: str | None = None
+++    try:
+++        with suppress(OSError):
+++            fd, temporary = tempfile.mkstemp(dir=sidecar.parent, suffix=".plan.json.tmp")
+++            with os.fdopen(fd, "w", encoding="utf-8") as handle:
+++                handle.write(payload)
+++            os.replace(temporary, sidecar)
+++            temporary = None
+++    finally:
+++        if temporary is not None:
+++            Path(temporary).unlink(missing_ok=True)
++ 
++ 
++ def _sidecar(source: Path, key: dict, precision: str, tf32: bool, workspace_mb: int | None) -> dict:
++     """Everything worth knowing about a built plan, including the source model's provenance.
++ 
++-    Written once per build, where a sha256 is negligible beside compiling an engine. `size`
++-    and `mtime_ns` exist so a reader can detect a re-exported ONNX without re-hashing it.
+++    Written once per build, where a sha256 is negligible beside compiling an engine. `source_files`
+++    records `(path, size, mtime_ns)` for the `.onnx` graph and every referenced external weight
+++    file so a reader can detect re-exports and modified external weights without re-hashing.
+++    Stats are captured before hashing and confirmed unchanged afterward so a concurrent overwrite
+++    never pairs new stats with an old digest.
++     """
++-    stat = source.stat()
++-    return dict(
+++    entries: list[_FileStatEntry] | None = None
+++    digest = ""
+++    for _ in range(2):
+++        files = _source_files(source)
+++        before_entries, before_ident = _snapshot_files(files)
+++        digest = _digest_files(files)
+++        _, after_ident = _snapshot_files(files)
+++        if before_ident == after_ident:
+++            entries = before_entries
+++            break
+++    source_entry = next((e for e in (entries or ()) if e["path"] == source.name), None)
+++    payload: dict = dict(
++         key,
++-        model_sha256=_file_digest(source),
++-        model_size=stat.st_size,
++-        model_mtime_ns=stat.st_mtime_ns,
+++        model_sha256=digest,
++         precision=precision,
++         tf32=tf32,
++         workspace_mb=workspace_mb,
++     )
+++    if entries is not None and source_entry is not None:
+++        payload["model_size"] = source_entry["size"]
+++        payload["model_mtime_ns"] = source_entry["mtime_ns"]
+++        payload["source_files"] = entries
+++    return payload
+++
+++
+++def _recorded_stats_match(source: Path, recorded_files: object) -> bool:
+++    """Fast-path stat check over every file recorded at build time without re-parsing the ONNX."""
+++    if not isinstance(recorded_files, list) or not recorded_files:
+++        return False
+++    resolved_source = source.resolve()
+++    base = resolved_source.parent
+++    saw_source = False
+++    for entry in recorded_files:
+++        if not isinstance(entry, dict):
+++            return False
+++        rel = entry.get("path")
+++        if not isinstance(rel, str):
+++            return False
+++        candidate = (base / rel).resolve()
+++        if not candidate.is_relative_to(base):
+++            return False
+++        try:
+++            stat = candidate.stat()
+++        except OSError:
+++            return False
+++        if stat.st_size != entry.get("size") or stat.st_mtime_ns != entry.get("mtime_ns"):
+++            return False
+++        if candidate == resolved_source:
+++            saw_source = True
+++    if not saw_source:
+++        return False
+++    conventional = resolved_source.with_name(resolved_source.name + "_data")
+++    recorded_names = {entry["path"] for entry in recorded_files}
+++    return not (conventional.is_file() and conventional.name not in recorded_names)
++ 
++ 
++ def _check_reusable(
++@@ -108,8 +442,10 @@ def _check_reusable(
++     the plan or its sidecar was placed by hand under a generated name. Fail rather than serve
++     an fp16 plan to a caller that asked for fp32.
++ 
++-    A re-exported ONNX is caught by comparing size and mtime rather than re-reading
++-    the file; the digest is only consulted if those already disagree.
+++    A re-exported ONNX or modified external weight file is caught by comparing `(path, size,
+++    mtime_ns)` across the graph and all referenced external weights; the digest is only computed
+++    when those disagree (or when upgrading an older sidecar that lacks `source_files`). A digest
+++    mismatch logs a warning and returns False so the stale plan is rebuilt automatically.
++     """
++     import logging
++ 
++@@ -130,14 +466,35 @@ def _check_reusable(
++                 f"{wanted!r} was requested. Delete the plan and rebuild, or pass force=True."
++             )
++ 
++-    stat = source.stat()
++-    if recorded.get("model_size") != stat.st_size or recorded.get("model_mtime_ns") != stat.st_mtime_ns:
++-        if recorded["model_sha256"] != _file_digest(source):
++-            raise RuntimeError(
++-                f"{destination.name} was built from a different {source.name}. Delete the "
++-                f"stale plan and rebuild, or pass force=True."
+++    if not _recorded_stats_match(source, recorded.get("source_files")):
+++        files = _source_files(source)
+++        before_entries, before_ident = _snapshot_files(files)
+++        is_legacy = "source_files" not in recorded
+++        new_digest, legacy_digest = _digest_files_with_legacy(files, source, include_legacy=is_legacy)
+++        matched_new = recorded["model_sha256"] == new_digest
+++        matched_legacy = (
+++            not matched_new
+++            and legacy_digest is not None
+++            and recorded["model_sha256"] == legacy_digest
+++        )
+++        if not (matched_new or matched_legacy):
+++            log.warning(
+++                "%s is stale (%s or its external weights changed); rebuilding it",
+++                destination.name,
+++                source.name,
++             )
++-        log.debug("%s touched but unchanged; reusing %s", source.name, destination.name)
+++            return False
+++        try:
+++            _, after_ident = _snapshot_files(files)
+++        except OSError:
+++            after_ident = None
+++        if after_ident == before_ident:
+++            _refresh_sidecar_stats(
+++                sidecar, recorded, source.name, before_entries, model_sha256=new_digest
+++            )
+++            log.debug("%s touched or legacy sidecar verified; refreshed stats for %s", source.name, destination.name)
+++        else:
+++            log.debug("%s changed during digest verification; skipping sidecar refresh for %s", source.name, destination.name)
++     return True
++ 
++ 
++@@ -164,7 +521,6 @@ def build_cached_engine(
++     """Build a fingerprinted plan, or reuse it. Explicit input_shapes build static profiles."""
++     import fcntl
++     import logging
++-    import os
++     import tempfile
++ 
++     import tensorrt as trt
++@@ -175,15 +531,25 @@ def build_cached_engine(
++     source = Path(onnx_path).expanduser().resolve()
++     key = _key_spec(profiles, precision, device_id, tf32, workspace_mb)
++     destination = _destination(source, key, models_dir)
++-    destination.parent.mkdir(parents=True, exist_ok=True)
++-    with destination.with_suffix(".lock").open("a") as lock:
++-        fcntl.flock(lock, fcntl.LOCK_EX)
++-        if (
+++    def _can_reuse() -> bool:
+++        return bool(
++             not force
++             and destination.is_file()
++             and destination.stat().st_size
++             and _check_reusable(destination, source, precision, tf32, workspace_mb)
++-        ):
+++        )
+++
+++    if not destination.parent.is_dir():
+++        destination.parent.mkdir(parents=True, exist_ok=True)
+++    try:
+++        lock_handle = destination.with_suffix(".lock").open("a")
+++    except OSError as exc:
+++        if (isinstance(exc, PermissionError) or exc.errno in _READ_ONLY_ERRNOS) and _can_reuse():
+++            return destination
+++        raise
+++    with lock_handle as lock:
+++        fcntl.flock(lock, fcntl.LOCK_EX)
+++        if _can_reuse():
++             return destination
++         logging.getLogger(__name__).info("Building TensorRT engine %s from %s", destination, source)
++         logger = trt.Logger(trt.Logger.WARNING)
++@@ -193,7 +559,17 @@ def build_cached_engine(
++         parser = trt.OnnxParser(network, logger)
++         if not parser.parse_from_file(str(source)):
++             errors = "\n".join(str(parser.get_error(i)) for i in range(parser.num_errors))
++-            raise RuntimeError(f"Cannot parse {source}:\n{errors}")
+++            hint = ""
+++            if _VC_PLUGIN_NAME in errors:
+++                hint = (
+++                    f"\n\nHint: {source.name} uses an op (such as `ai.onnx::RoiAlign` in "
+++                    "`sam3_box_decoder.onnx`) whose TensorRT parser plugin lives in "
+++                    f"`libnvinfer_vc_plugin.so.10`, which `tensorrt-cu13-libs` does not bundle. "
+++                    f"Install `tensorrt-lean-cu13-libs=={trt.__version__}` (and put its "
+++                    "`tensorrt_lean_libs/` directory on LD_LIBRARY_PATH) or install the matching "
+++                    "`libnvinfer-vc-plugin10` package; see README.md §2.5."
+++                )
+++            raise RuntimeError(f"Cannot parse {source}:\n{errors}{hint}")
++         config = builder.create_builder_config()
++         if precision != "fp32":
++             config.set_flag(trt.BuilderFlag.FP16 if precision == "fp16" else trt.BuilderFlag.BF16)
+diff --git a/intrinsic_perception/intrinsic/perception/service/nvidia_pose_estimator/configs/default_config.textproto b/intrinsic_perception/intrinsic/perception/service/nvidia_pose_estimator/configs/default_config.textproto
+index cffee81..0385401 100644
+--- a/intrinsic_perception/intrinsic/perception/service/nvidia_pose_estimator/configs/default_config.textproto
++++ b/intrinsic_perception/intrinsic/perception/service/nvidia_pose_estimator/configs/default_config.textproto
+@@ -29,7 +29,7 @@
+     name: "ai.intrinsic.nvidia_pose_estimator.foundationstereo_models"
+   }
+   sam3_model {
+-    name: "ai.intrinsic.nvidia_pose_estimator.sam3_models"
++    name: "ai.intrinsic.nvidia_pose_estimator.cad_sam21_tiny_models"
+   }
+ 
+   # FoundationStereo
+diff --git a/intrinsic_perception/intrinsic/perception/service/nvidia_pose_estimator/service/nvidia_pose_estimator_service.py b/intrinsic_perception/intrinsic/perception/service/nvidia_pose_estimator/service/nvidia_pose_estimator_service.py
+index 6bed24c..4253955 100644
+--- a/intrinsic_perception/intrinsic/perception/service/nvidia_pose_estimator/service/nvidia_pose_estimator_service.py
++++ b/intrinsic_perception/intrinsic/perception/service/nvidia_pose_estimator/service/nvidia_pose_estimator_service.py
+@@ -57,6 +57,7 @@ from foundationpose_perception_pipeline.inference import models as fp_models
+ from foundationpose_perception_pipeline.inference import pose as fp_inference_pose
+ from foundationpose_perception_pipeline.inference import refine as fp_refine
+ from foundationpose_perception_pipeline.inference import select as fp_select
++from foundationpose_perception_pipeline.inference.cad_seg import trt_processor as cad_seg_trt_processor
+ from foundationpose_perception_pipeline.inference.sam3 import trt_processor as sam3_trt_processor
+ from foundationpose_perception_pipeline.inference.stereo import depth as stereo_depth
+ from foundationpose_perception_pipeline.inference.stereo import rectify as stereo_rectify
+@@ -554,7 +555,11 @@ class NvidiaPoseEstimatorService(
+         self._stereo_sensors,
+     ) = config_utils.get_sensor_routing(self._config)
+ 
+-    self._processor: sam3_trt_processor.Sam3TrtProcessor | None = None
++    self._processor: (
++        sam3_trt_processor.Sam3TrtProcessor
++        | cad_seg_trt_processor.CadGuidedTrtProcessor
++        | None
++    ) = None
+     self._pose_registry: CustomFoundationPoseRegistry | None = None
+     self._pose_renderer: CustomPoseRenderer | None = None
+     self._pose_estimator: fp_engine.PoseEstimator | None = None
+@@ -581,15 +586,27 @@ class NvidiaPoseEstimatorService(
+     )
+ 
+   def _init_perception_pipeline(self) -> None:
+-    """Initializes the perception pipeline combining SAM 3 and FoundationPose."""
++    """Initializes the perception pipeline combining segmentation and FoundationPose."""
+     self._init_foundation_pose()
+     conf_thresh = float(self._config.sam3_detection.confidence_threshold)
+-    sam3_res = int(self._config.sam3_detection.resolution)
+-    self._processor = sam3_trt_processor.Sam3TrtProcessor(
+-        models_dir=self._models_root,
+-        resolution=sam3_res,
+-        confidence_threshold=conf_thresh,
+-    )
++    cad_encoder_onnx = self._models_root / "sam21_tiny_image_encoder.onnx"
++    if cad_encoder_onnx.is_file():
++      self._processor = cad_seg_trt_processor.CadGuidedTrtProcessor(
++          backend_name="cad_sam21_tiny",
++          models_dir=self._models_root,
++          precision="fp16",
++          top_k=5,
++          confidence_threshold=conf_thresh,
++      )
++      seg_name = "CAD-guided SAM 2.1 Tiny + DINOv2"
++    else:
++      sam3_res = int(self._config.sam3_detection.resolution)
++      self._processor = sam3_trt_processor.Sam3TrtProcessor(
++          models_dir=self._models_root,
++          resolution=sam3_res,
++          confidence_threshold=conf_thresh,
++      )
++      seg_name = "SAM 3"
+     self._pose_estimator = fp_engine.PoseEstimator(
+         processor=self._processor,
+         pose_registry=self._pose_registry,
+@@ -611,7 +628,8 @@ class NvidiaPoseEstimatorService(
+         retain_pose_context=True,
+     )
+     logging.info(
+-        "Initialized perception pipeline (SAM 3 + FoundationPose) successfully."
++        "Initialized perception pipeline (%s + FoundationPose) successfully.",
++        seg_name,
+     )
+ 
+   def _init_foundation_stereo(self) -> None:
+@@ -622,6 +640,9 @@ class NvidiaPoseEstimatorService(
+     # ModelPaths prefers a compiled plan from the engine cache and falls back to
+     # the ONNX, which TRTEngine then compiles.
+     os.environ.setdefault("MODELS_DIR", str(self._models_root))
++    os.environ.setdefault(
++        "PERCEPTION_PIPELINE_MODELS_DIR", str(self._models_root)
++    )
+     engine_file = fp_models.ModelPaths.configured(self._models_root).preferred(
+         fp_models.STEREO_MODEL
+     )
+@@ -631,6 +652,7 @@ class NvidiaPoseEstimatorService(
+         model_path=engine_file,
+         max_width=stereo_w,
+         fixed_height=stereo_h,
++        models_dir=self._models_root,
+     )
+     logging.info(
+         "Initialized FoundationStereoTrtProcessor from %s at %dx%d",
+@@ -1158,10 +1180,13 @@ class NvidiaPoseEstimatorService(
+       logging.info("Processing RGB image through segmentation...")
+       t_seg = time.perf_counter()
+       image_state = self._pose_estimator.begin_scene(
+-          detection_view.image, depth_image_size
++          detection_view.image,
++          depth_image_size,
++          depth_m=depth_m,
++          camera_matrix=camera_matrix,
+       )
+       raw_boxes, raw_scores, raw_masks, base_text_state = (
+-          self._pose_estimator.propose(prompt, image_state)
++          self._pose_estimator.propose(prompt, image_state, target=target)
+       )
+       logging.info(
+           "Found %d objects from Segmentor in %.3fs!",
+@@ -1491,4 +1516,7 @@ class NvidiaPoseEstimatorService(
+         self._pose_renderer.evict_cad(mesh_key)
+       if self._pose_registry is not None:
+         self._pose_registry.evict_cad(mesh_key)
++      template_banks = getattr(self._processor, "_template_banks", None)
++      if isinstance(template_banks, dict):
++        template_banks.pop(f"{mesh_key[0]}:{mesh_key[1]}", None)
+     return empty_pb2.Empty()
+diff --git a/intrinsic_perception/intrinsic/perception/service/nvidia_pose_estimator/util/asset_utils.py b/intrinsic_perception/intrinsic/perception/service/nvidia_pose_estimator/util/asset_utils.py
+index 738ee93..b917067 100644
+--- a/intrinsic_perception/intrinsic/perception/service/nvidia_pose_estimator/util/asset_utils.py
++++ b/intrinsic_perception/intrinsic/perception/service/nvidia_pose_estimator/util/asset_utils.py
+@@ -192,7 +192,7 @@ def get_local_cad_path_from_asset(  # pylint: disable=dangerous-default-value
+   if cache_key in cad_cache and cad_cache[cache_key].is_file():
+     return cad_cache[cache_key]
+ 
+-  if assets_client is not None and cas_stub is not None:
++  if assets_client is not None:
+     try:
+       installed_asset = assets_client.get_installed_asset(
+           asset_id, view=view_pb2.AssetViewType.ASSET_VIEW_TYPE_FULL
+@@ -201,19 +201,30 @@ def get_local_cad_path_from_asset(  # pylint: disable=dangerous-default-value
+           installed_asset
+       )
+ 
+-      cad_uri, cad_path_str = None, None
++      cad_ref, cad_path_str = None, None
+       for path, ref_data in perception_model.data_references.items():
+         if path.lower().endswith(_CAD_EXTENSIONS):
+-          cad_uri, cad_path_str = ref_data.reference, path
++          cad_ref, cad_path_str = ref_data, path
+           break
+ 
+-      if cad_uri:
+-        logging.info(
+-            "Downloading CAD model from CAS (%s) for asset '%s'",
+-            cad_uri,
+-            cache_key,
+-        )
+-        raw_cad_bytes = client_helpers.get(cas_stub, cad_uri)
++      raw_cad_bytes: bytes | None = None
++      if cad_ref is not None:
++        if cad_ref.HasField("inlined"):
++          logging.info(
++              "Loading inlined CAD model (%d bytes) for asset '%s'",
++              len(cad_ref.inlined),
++              cache_key,
++          )
++          raw_cad_bytes = cad_ref.inlined
++        elif cad_ref.reference and cas_stub is not None:
++          logging.info(
++              "Downloading CAD model from CAS (%s) for asset '%s'",
++              cad_ref.reference,
++              cache_key,
++          )
++          raw_cad_bytes = client_helpers.get(cas_stub, cad_ref.reference)
++
++      if raw_cad_bytes is not None:
+         ext = (
+             os.path.splitext(cad_path_str)[1].lower().lstrip(".")
+             if cad_path_str
+diff --git a/intrinsic_perception/intrinsic/perception/service/nvidia_pose_estimator/util/model_warmup.py b/intrinsic_perception/intrinsic/perception/service/nvidia_pose_estimator/util/model_warmup.py
+index 3643e83..29aaa43 100644
+--- a/intrinsic_perception/intrinsic/perception/service/nvidia_pose_estimator/util/model_warmup.py
++++ b/intrinsic_perception/intrinsic/perception/service/nvidia_pose_estimator/util/model_warmup.py
+@@ -93,7 +93,38 @@ def _run_sam3_dummy_pass(
+     processor: Any,
+     config: nvidia_service_config_pb2.NvidiaPoseEstimatorServiceConfig,
+ ) -> int:
+-  """Runs a single dummy image + text + box prompt pass on SAM 3."""
++  """Runs a single dummy segmentation + box refinement pass."""
++  if hasattr(processor, "set_cad_prompt"):
++    width, height = _DEFAULT_WARMUP_IMAGE_SIZE
++    dummy_rgb = np.zeros((height, width, 3), dtype=np.uint8)
++    dummy_depth = np.full((height, width), _WARMUP_DEPTH_M, dtype=np.float32)
++    dummy_k = np.array(
++        [
++            [_WARMUP_FOCAL_PX, 0.0, width / 2.0],
++            [0.0, _WARMUP_FOCAL_PX, height / 2.0],
++            [0.0, 0.0, 1.0],
++        ],
++        dtype=np.float32,
++    )
++    cube = trimesh.creation.box(
++        extents=(
++            _WARMUP_CUBE_SIZE_M * 1000.0,
++            _WARMUP_CUBE_SIZE_M * 1000.0,
++            _WARMUP_CUBE_SIZE_M * 1000.0,
++        )
++    )
++    verts_mm = np.asarray(cube.vertices, dtype=np.float32)
++    faces = np.asarray(cube.faces, dtype=np.int32)
++    state = processor.set_image(
++        dummy_rgb, depth_m=dummy_depth, camera_matrix=dummy_k
++    )
++    state = processor.set_cad_prompt("warmup:1", verts_mm, faces, state)
++    _ = processor.add_geometric_prompt(_SAM3_WARMUP_BOX, True, state)
++    template_banks = getattr(processor, "_template_banks", None)
++    if isinstance(template_banks, dict):
++      template_banks.pop("warmup:1", None)
++    return 1024
++
+   res = config.sam3_detection.resolution
+ 
+   dummy_rgb = np.zeros((res, res, 3), dtype=np.uint8)
+@@ -217,7 +248,10 @@ def warmup_sam3(service: WarmupService) -> dict[str, Any]:
+       return results
+ 
+     # b_engine is loaded lazily by the SAM 3 processor on the first box prompt.
+-    if getattr(processor, "b_engine", None) is None:
++    if (
++        not hasattr(processor, "set_cad_prompt")
++        and getattr(processor, "b_engine", None) is None
++    ):
+       processor.b_engine = processor._load_engine("box_decoder")
+     res = _run_sam3_dummy_pass(processor, service._config)
+     results["sam3_warmup"] = {"status": "success", "warmup_resolution": res}

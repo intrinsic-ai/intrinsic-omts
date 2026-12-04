@@ -1,6 +1,9 @@
 load("@bazel_skylib//rules:common_settings.bzl", "string_flag")
+load("@bazel_skylib//rules:copy_file.bzl", "copy_file")
+load("@bazel_skylib//rules:write_file.bzl", "write_file")
 load("@intrinsic-core//intrinsic/assets/build_defs:solution.bzl", "intrinsic_solution")
 load("@intrinsic-core//intrinsic_sdk/intrinsic/assets/build_defs:asset.bzl", "intrinsic_asset_instance")
+load("@intrinsic-core//intrinsic_sdk/intrinsic/assets/data/build_defs:data.bzl", "intrinsic_data")
 load("//bazel:imported_asset.bzl", "imported_asset_bundle")
 load("//bazel:solution_manifest.bzl", "solution_manifest_only")
 
@@ -92,12 +95,16 @@ intrinsic_solution(
         "@intrinsic-core//intrinsic_perception/intrinsic/perception/cameras/hardware_devices:orbbec_gemini_335le_hardware_device",
         "@intrinsic-core//intrinsic_motion_planning/intrinsic/motion_planning/service:motion_planner_service_asset",
         "@intrinsic-core//intrinsic_control/intrinsic/icon/machines/common:generic_icon_mainloop_type",
+        "@intrinsic-core//intrinsic_perception/intrinsic/perception/service/nvidia_pose_estimator:foundationpose_model_data_asset_bundle",
+        "@intrinsic-core//intrinsic_perception/intrinsic/perception/service/nvidia_pose_estimator:foundationstereo_model_data_asset_bundle",
         "@intrinsic-core//intrinsic_perception/intrinsic/perception/service/nvidia_pose_estimator:nvidia_pose_estimator_service_asset",
         "@intrinsic-core//intrinsic_perception/intrinsic/perception/service/ioc_train_service:ioc_train_service_asset",
+        ":cad_sam21_tiny_model_data_asset",
         ":flowstate_ros_bridge_asset",
         ":hand_e_gripper_service_asset",
         ":moveit_planning_service_asset",
         ":orbbec_gemini_driver_asset",
+        ":raw_stock_2x3x5_estimator_text",
         "//models/raw_stock_2x3x5",
     ] + select({
         ":is_lab_banana": ["//models/banana"],
@@ -419,4 +426,149 @@ intrinsic_asset_instance(
     asset = "ai.intrinsic.schunk_egp_64nnb",
     instance_name = "schunk_egp_64nnb",
     service_config = "//configs:omts/schunk_vise_config.textproto",
+)
+
+copy_file(
+    name = "cad_sam21_tiny_image_encoder_copy",
+    src = "@sam21_tiny_image_encoder_onnx//file",
+    out = "cad_sam21_tiny_models_data/sam21_tiny_image_encoder.onnx",
+    allow_symlink = True,
+)
+
+copy_file(
+    name = "cad_sam21_tiny_mask_decoder_copy",
+    src = "@sam21_tiny_mask_decoder_onnx//file",
+    out = "cad_sam21_tiny_models_data/sam21_tiny_mask_decoder.onnx",
+    allow_symlink = True,
+)
+
+copy_file(
+    name = "cad_sam21_tiny_dinov2_copy",
+    src = "@dinov2_vits14_onnx//file",
+    out = "cad_sam21_tiny_models_data/dinov2_vits14.onnx",
+    allow_symlink = True,
+)
+
+write_file(
+    name = "cad_sam21_tiny_model_data_asset_manifest",
+    out = "cad_sam21_tiny_model_data_asset_manifest.textproto",
+    content = [
+        "# proto-file: intrinsic/assets/data/proto/v1/data_manifest.proto",
+        "# proto-message: intrinsic_proto.data.v1.DataManifest",
+        "",
+        "metadata {",
+        "  id {",
+        '    package: "ai.intrinsic.nvidia_pose_estimator"',
+        '    name: "cad_sam21_tiny_models"',
+        "  }",
+        '  display_name: "CAD-guided SAM 2.1 Tiny + DINOv2 models"',
+        "  vendor {",
+        '    display_name: "Intrinsic"',
+        "  }",
+        "  documentation {",
+        '    description: "SAM 2.1 Tiny encoder/decoder and DINOv2 ViT-S/14 ONNX weights for CAD-guided segmentation."',
+        "  }",
+        "}",
+        "",
+        "data {",
+        "  [type.googleapis.com/intrinsic_proto.perception.v1.PerceptionModel] {",
+        "    one_shot_base_model_config {",
+        '      version: "cad-sam21-tiny-v0.1.0"',
+        "    }",
+        "    data_references {",
+        '      key: "dinov2_vits14.onnx"',
+        "      value {",
+        '        reference: "cad_sam21_tiny_models_data/dinov2_vits14.onnx"',
+        "      }",
+        "    }",
+        "    data_references {",
+        '      key: "sam21_tiny_image_encoder.onnx"',
+        "      value {",
+        '        reference: "cad_sam21_tiny_models_data/sam21_tiny_image_encoder.onnx"',
+        "      }",
+        "    }",
+        "    data_references {",
+        '      key: "sam21_tiny_mask_decoder.onnx"',
+        "      value {",
+        '        reference: "cad_sam21_tiny_models_data/sam21_tiny_mask_decoder.onnx"',
+        "      }",
+        "    }",
+        "  }",
+        "}",
+        "",
+    ],
+)
+
+intrinsic_data(
+    name = "cad_sam21_tiny_model_data_asset",
+    data = [
+        "cad_sam21_tiny_models_data/dinov2_vits14.onnx",
+        "cad_sam21_tiny_models_data/sam21_tiny_image_encoder.onnx",
+        "cad_sam21_tiny_models_data/sam21_tiny_mask_decoder.onnx",
+    ],
+    manifest = ":cad_sam21_tiny_model_data_asset_manifest.textproto",
+    deps = [
+        "@intrinsic_apis//intrinsic/perception/proto/v1:perception_model_proto",
+    ],
+)
+
+write_file(
+    name = "raw_stock_2x3x5_estimator_text_manifest",
+    out = "raw_stock_2x3x5_estimator_text_manifest.textproto",
+    content = [
+        "# proto-file: intrinsic/assets/data/proto/v1/data_manifest.proto",
+        "# proto-message: intrinsic_proto.data.v1.DataManifest",
+        "",
+        "metadata {",
+        "  id {",
+        '    package: "ai.intrinsic"',
+        '    name: "raw_stock_2x3x5_estimator_text"',
+        "  }",
+        '  display_name: "raw_stock_2x3x5_estimator_text"',
+        "  vendor {",
+        '    display_name: "Intrinsic"',
+        "  }",
+        "  documentation {",
+        '    description: "Pre-registered pose estimator DataAsset for the OMTS raw_stock_2x3x5 workpiece."',
+        "  }",
+        "}",
+        "",
+        "data {",
+        "  [type.googleapis.com/intrinsic_proto.perception.v1.PerceptionModel] {",
+        "    pose_estimation_config {",
+        "      targets {",
+        '        id: "raw_stock_2x3x5"',
+        "        mesh {",
+        '          filename: "/poseEstimators/raw_stock_2x3x5_estimator_text/raw_stock_2x3x5.glb"',
+        "        }",
+        "      }",
+        "      inference_params {",
+        "        [type.googleapis.com/incode.perception.ioc.proto.FoundationPoseEstimatorParams] {",
+        "          confidence_threshold: 0.2",
+        '          text_prompt: "cuboid"',
+        "        }",
+        "      }",
+        "    }",
+        "    data_references {",
+        '      key: "/poseEstimators/raw_stock_2x3x5_estimator_text/raw_stock_2x3x5.glb"',
+        "      value {",
+        '        reference: "models/raw_stock_2x3x5/base_visual.glb"',
+        "      }",
+        "    }",
+        "  }",
+        "}",
+        "",
+    ],
+)
+
+intrinsic_data(
+    name = "raw_stock_2x3x5_estimator_text",
+    data = [
+        "//models/raw_stock_2x3x5:base_visual.glb",
+    ],
+    manifest = ":raw_stock_2x3x5_estimator_text_manifest.textproto",
+    deps = [
+        "@intrinsic-core//intrinsic_perception/intrinsic/perception/service/ioc_train_service/proto:ioc_pose_estimator_params_proto",
+        "@intrinsic_apis//intrinsic/perception/proto/v1:perception_model_proto",
+    ],
 )
