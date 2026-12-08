@@ -11,13 +11,13 @@ module(name = "omts")
 #
 # When bumping INTRINSIC_CORE_COMMIT, update INTRINSIC_CORE_SHA256 with:
 #   curl -fsSL "https://github.com/intrinsic-ai/intrinsic-core/archive/<commit>.tar.gz" | sha256sum
-INTRINSIC_CORE_COMMIT = "d8fa43c54942a2c05022969a26af6e8d9401a7ef"
+INTRINSIC_CORE_COMMIT = "32ed9c3ecbe3ebd56adda9ed4197fa9ad647389d"
 
 INTRINSIC_CORE_URL = "https://github.com/intrinsic-ai/intrinsic-core/archive/{commit}.tar.gz".format(
     commit = INTRINSIC_CORE_COMMIT,
 )
 
-INTRINSIC_CORE_SHA256 = "04a248f8b1c346e0759dc55cebc6fbd2469b34637265a02b6dc3a883d9611888"
+INTRINSIC_CORE_SHA256 = "01fa8ba096dcd6f36d083e7c5efe7c4bfcb43f4c159e50e2834f93e0fdb889c6"
 
 bazel_dep(name = "intrinsic-core")
 git_override(
