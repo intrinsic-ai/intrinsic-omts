@@ -1,4 +1,7 @@
 [type.googleapis.com/intrinsic_proto.icon.HardwareModuleConfig]:  {
+  intrinsic_runtime {
+    name: "intrinsic_runtime"
+  }
   module_config:  {
     [type.googleapis.com/intrinsic_proto.icon.UniversalRobotsModuleConfig]:  {
       robot_ip:  "192.170.10.100"

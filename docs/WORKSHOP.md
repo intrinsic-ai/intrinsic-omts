@@ -32,7 +32,8 @@ In **Terminal 2**, deploy `//:omts_solution` in simulation mode (`--operation_mo
 cd ~/intrinsic-omts
 bazel run -c opt //:omts_solution -- \
   --address=localhost:17080 \
-  --operation_mode=sim
+  --operation_mode=sim \
+  --validation_policy=recoverable
 ```
 
 > **What is happening under the hood?**
