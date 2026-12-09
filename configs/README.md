@@ -20,7 +20,7 @@ and hardware/service configuration manifests (`.textproto`).
   part/frame names, gripper parameters, optional CNC machine DIO pin/joint
   mappings, vision estimator settings, scene frame names, and cycle forces/timeouts.
   The optional `grasp:` section selects the grasp planning backend
-  (`cuboid_center`, the default when omitted, `moveit`, or the simulation-only
+  (`cuboid_center`, the default when omitted, `moveit`, or
   `antipodal_mesh`); its `moveit_*` and `antipodal_mesh_*` fields tune those
   backends and are ignored otherwise.
 * **`*.updates.pbtxt`**: `ObjectWorldUpdates` protos defining kinematic tree

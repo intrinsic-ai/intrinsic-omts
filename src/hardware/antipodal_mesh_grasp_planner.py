@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Antipodal mesh grasp planner backend, simulation only.
+"""Antipodal mesh grasp planner backend.
 
 Runs the `antipodal_mesh_plan_grasp` skill, which plans a top-down Robotiq Hand-E grasp
 on the workpiece's mesh and checks it with the motion planner.
@@ -41,13 +41,6 @@ class AntipodalMeshGraspPlanner(GraspPlannerInterface):
     tool_object_name: str,
     tool_frame_name: str,
   ):
-    # Not yet tested on hardware: remove this check for a supervised hardware
-    # test.
-    if not solution.is_simulated:
-      raise ValueError(
-        "The antipodal mesh grasp planner is for simulation only; it has not "
-        "been tested on hardware."
-      )
     if not robot_object_name:
       raise ValueError(
         "The antipodal mesh grasp planner needs the robot object name."

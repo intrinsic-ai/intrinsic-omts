@@ -382,13 +382,6 @@ def _mesh_config(jaws=_JAWS):
 
 
 class AntipodalMeshGraspPlannerTest(absltest.TestCase):
-  def test_refuses_a_real_deployment(self):
-    solution = mock.MagicMock(is_simulated=False)
-    with self.assertRaisesRegex(ValueError, "simulation only"):
-      AntipodalMeshGraspPlanner(
-        solution, _mesh_config(), "ur_module", "gripper", "tool_frame"
-      )
-
   def test_requires_the_robot_object(self):
     # `create_grasp_planner` defaults it to "" for the other backends.
     with self.assertRaisesRegex(ValueError, "robot object"):
@@ -407,8 +400,8 @@ class AntipodalMeshGraspPlannerTest(absltest.TestCase):
       )
 
   @mock.patch("src.hardware.antipodal_mesh_grasp_planner.bt.Task")
-  def test_builds_the_skill_task(self, unused_task):
-    solution = mock.MagicMock()
+  def test_builds_the_skill_task_on_a_real_deployment(self, unused_task):
+    solution = mock.MagicMock(is_simulated=False)
     config = _mesh_config()
     planner = AntipodalMeshGraspPlanner(
       solution, config, "ur_module", "gripper", "tool_frame"
