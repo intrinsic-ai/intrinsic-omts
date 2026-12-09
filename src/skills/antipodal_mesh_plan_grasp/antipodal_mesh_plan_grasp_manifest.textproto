@@ -9,7 +9,7 @@ vendor {
   display_name: "OMTS"
 }
 documentation {
-  description: "Plans a top-down parallel-jaw grasp on a workpiece mesh and writes it to grasp and pregrasp frames. Simulation only: the gripper model is not calibrated against hardware."
+  description: "Plans a top-down parallel-jaw grasp on a workpiece mesh and writes it to grasp and pregrasp frames. The bundled gripper model is not calibrated against hardware."
 }
 options {
   python_config {
