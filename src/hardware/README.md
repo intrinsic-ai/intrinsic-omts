@@ -10,7 +10,7 @@ nodes (`bt.Task` / `bt.Sequence`).
 | :--- | :--- | :--- | :--- |
 | [`robot.py`](robot.py) | — | `Robot` | `move_robot` (`JOINT`, `LINEAR`, `ANY`, `RelativePoseEquality`, `RotationCone`), `move_to_contact`, `attach_object_to_robot`, `detach_object` |
 | [`gripper.py`](gripper.py) | `GripperInterface` | `RobotiqGripper`, `DioGripper` | `gripper_cmd_skill` (metric finger joint position), `dio_set_output` (solenoid/relay pins) |
-| [`machine.py`](machine.py) | `CncMachineInterface` | `DioCncMachine` | `dio_set_output`, `dio_wait_for_input` / `dio_read_input`, `update_world` (belief-world door/vise joint synchronization) |
+| [`machine.py`](machine.py) | `CncMachineInterface` | `DioCncMachine` | `dio_set_output`, `dio_wait_for_input` / `dio_read_input`, `enable_gripper`, `control_pinch_gripper`, `update_world` (belief-world door/vise joint synchronization) |
 | [`vision.py`](vision.py) | `VisionInterface` | `OrbbecVision` | `capture_images`, `estimate_pose_multi_view` (FoundationPose), `bt.PythonScript` dynamic frame calculation wrapped in `bt.Retry` |
 | [`grasping.py`](grasping.py) | `GraspPlannerInterface` | `MoveItGraspPlanner` ([`third_party/intrinsic_moveit/`](../../third_party/intrinsic_moveit/README.md)) | Contract only; an implementation contributes the task that writes planned `grasp` / `pre_grasp` frames. |
 | [`grasp_planners.py`](grasp_planners.py) | — | `create_grasp_planner` factory | Maps a `GraspPlannerType` to a planner instance: `None` for `cuboid_center` (the perception pipeline emits that grasp itself), `MoveItGraspPlanner` for `moveit`. |

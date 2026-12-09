@@ -1110,7 +1110,10 @@ class FakeSolution:
       "nvidia_pose_estimator_service": (
         "intrinsic_proto.perception.v1.PoseEstimationService",
       ),
-      "schunk_egp_64nnb": ("intrinsic_proto.eoat.PinchGripper",),
+      "schunk_egp_64nnb": (
+        "intrinsic_proto.eoat.PinchGripper",
+        "intrinsic_proto.services.v1.ServiceState",
+      ),
     }
     gripper_caps: set[str] = set()
     if "ai.intrinsic.gripper_cmd_skill" in skill_infos:
@@ -1171,6 +1174,11 @@ _INTRINSIC_CORE_SKILL_SPECS: dict[
   ),
   "ai.intrinsic.control_pinch_gripper": (
     "PinchGripperCommand",
+    "Empty",
+    {},
+  ),
+  "ai.intrinsic.enable_gripper": (
+    "EnableGripperParams",
     "Empty",
     {},
   ),
@@ -1542,6 +1550,7 @@ class HermeticSolutionAndBehaviorTreeContractTest(absltest.TestCase):
       "ai.intrinsic.move_robot",
       "ai.intrinsic.move_to_contact",
       "ai.intrinsic.control_pinch_gripper",
+      "ai.intrinsic.enable_gripper",
       "ai.intrinsic.attach_object_to_robot",
       "ai.intrinsic.detach_object",
       "ai.intrinsic.dio_set_output",
@@ -1713,6 +1722,8 @@ class HermeticSolutionAndBehaviorTreeContractTest(absltest.TestCase):
           f"Failed to unpack BehaviorCall.parameters for skill '{call.skill_id}' "
           f"into '{skill_info.parameter_message_full_name}'",
         )
+        if call.skill_id == "ai.intrinsic.enable_gripper":
+          self.assertEqual(param_msg.gripper.name, "schunk_egp_64nnb")
         param_fields = skill_info.parameter_descriptor().fields_by_name
         for assignment in call.assignments:
           root_field = assignment.parameter_path.split("[")[0].split(".")[0]
@@ -1722,6 +1733,12 @@ class HermeticSolutionAndBehaviorTreeContractTest(absltest.TestCase):
             f"Invalid parameter_path '{assignment.parameter_path}' on "
             f"'{skill_info.parameter_message_full_name}'",
           )
+
+      invoked_skill_ids = {call.skill_id for call in behavior_calls}
+      if cell_key == "omts":
+        self.assertIn("ai.intrinsic.enable_gripper", invoked_skill_ids)
+      else:
+        self.assertNotIn("ai.intrinsic.enable_gripper", invoked_skill_ids)
 
   def test_tier2_executive_concurrency_contract_catches_status_18201(
     self,

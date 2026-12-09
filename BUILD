@@ -71,6 +71,7 @@ _OMTS_SKILL_ASSETS = [
     "@intrinsic-core//intrinsic_motion_planning/intrinsic/motion_planning/skills:move_robot_skill",
     "@intrinsic-core//intrinsic_motion_planning/intrinsic/motion_planning/skills:preplan_motion_skill",
     "@intrinsic-core//intrinsic/manipulation/skills:control_pinch_gripper_skill",
+    "@intrinsic-core//intrinsic/manipulation/skills:enable_gripper_skill",
     "@intrinsic-core//intrinsic/manipulation/skills/force:move_to_contact_skill",
     "@intrinsic-core//intrinsic/skills/apps:attach_object_to_robot_skill",
     "@intrinsic-core//intrinsic/skills/apps:detach_object_skill",
