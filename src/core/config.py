@@ -237,11 +237,20 @@ class JawGeometry:
       max_width_m: Gap between the finger pads when fully open.
       contact_depth_m: Distance along the tool z axis from the tool frame to
         the finger pads.
+      pad_width_m: Optional horizontal pad span across the contact face,
+        perpendicular to the closing direction. Zero disables pad-end checks.
+      pad_overhang_m: Optional distance each pad end may overhang past the
+        contact face while still counting as supported.
+      finger_thickness_m: Optional physical finger body thickness behind the
+        open pad contact face checked for obstacle clearance.
   """
 
   min_width_m: float
   max_width_m: float
   contact_depth_m: float
+  pad_width_m: float = 0.0
+  pad_overhang_m: float = 0.0
+  finger_thickness_m: float = 0.0
 
 
 def load_gripper_jaws(name: str) -> JawGeometry:
@@ -308,6 +317,7 @@ class GraspConfig:
   antipodal_mesh_pregrasp_distance_m: float = 0.1
   antipodal_mesh_max_approach_tilt_deg: float = 10.0
   antipodal_mesh_contact_edge_margin_m: float = 0.005
+  antipodal_mesh_collision_margin_m: float = 0.002
 
   def __post_init__(self) -> None:
     valid = sorted(member.value for member in GraspPlannerType)
@@ -354,6 +364,11 @@ class GraspConfig:
       raise ValueError(
         f"antipodal_mesh_contact_edge_margin_m must not be negative, got "
         f"{self.antipodal_mesh_contact_edge_margin_m}."
+      )
+    if self.antipodal_mesh_collision_margin_m < 0.0:
+      raise ValueError(
+        f"antipodal_mesh_collision_margin_m must not be negative, got "
+        f"{self.antipodal_mesh_collision_margin_m}."
       )
 
   @property

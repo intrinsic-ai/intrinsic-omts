@@ -57,6 +57,12 @@ message AntipodalMeshPlanGraspParams {
   optional double jaw_contact_depth_m = 14;
   // Smallest height between a contact and the workpiece's top or bottom.
   optional double contact_edge_margin_m = 15;
+  // Horizontal finger pad span across the contact face (0 disables pad check).
+  optional double jaw_pad_width_m = 16;
+  // Physical finger body thickness behind the open pad contact face.
+  optional double jaw_finger_thickness_m = 17;
+  // Allowed overhang past each end of a contact face when checking pad support.
+  optional double jaw_pad_overhang_m = 18;
 }
 
 message AntipodalMeshPlanGraspResult {

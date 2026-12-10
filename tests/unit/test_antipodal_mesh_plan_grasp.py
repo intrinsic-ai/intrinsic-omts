@@ -382,13 +382,6 @@ def _mesh_config(jaws=_JAWS):
 
 
 class AntipodalMeshGraspPlannerTest(absltest.TestCase):
-  def test_refuses_a_real_deployment(self):
-    solution = mock.MagicMock(is_simulated=False)
-    with self.assertRaisesRegex(ValueError, "simulation only"):
-      AntipodalMeshGraspPlanner(
-        solution, _mesh_config(), "ur_module", "gripper", "tool_frame"
-      )
-
   def test_requires_the_robot_object(self):
     # `create_grasp_planner` defaults it to "" for the other backends.
     with self.assertRaisesRegex(ValueError, "robot object"):
@@ -407,9 +400,17 @@ class AntipodalMeshGraspPlannerTest(absltest.TestCase):
       )
 
   @mock.patch("src.hardware.antipodal_mesh_grasp_planner.bt.Task")
-  def test_builds_the_skill_task(self, unused_task):
-    solution = mock.MagicMock()
-    config = _mesh_config()
+  def test_builds_the_skill_task_on_a_real_deployment(self, unused_task):
+    solution = mock.MagicMock(is_simulated=False)
+    jaws = JawGeometry(
+      min_width_m=0.01,
+      max_width_m=0.06,
+      contact_depth_m=0.022,
+      pad_width_m=0.02,
+      pad_overhang_m=0.005,
+      finger_thickness_m=0.015,
+    )
+    config = _mesh_config(jaws=jaws)
     planner = AntipodalMeshGraspPlanner(
       solution, config, "ur_module", "gripper", "tool_frame"
     )
@@ -423,7 +424,11 @@ class AntipodalMeshGraspPlannerTest(absltest.TestCase):
     self.assertEqual(kwargs["workpiece_object"], "box")
     self.assertEqual(kwargs["robot_object"], "ur_module")
     self.assertEqual({key: kwargs[key] for key in _JAW_PARAMS}, _JAW_PARAMS)
+    self.assertEqual(kwargs["jaw_pad_width_m"], 0.02)
+    self.assertEqual(kwargs["jaw_pad_overhang_m"], 0.005)
+    self.assertEqual(kwargs["jaw_finger_thickness_m"], 0.015)
     self.assertEqual(kwargs["contact_edge_margin_m"], 0.005)
+    self.assertEqual(kwargs["collision_margin_m"], 0.002)
 
 
 if __name__ == "__main__":

@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Antipodal mesh grasp planner backend, simulation only.
+"""Antipodal mesh grasp planner backend.
 
 Runs the `antipodal_mesh_plan_grasp` skill, which plans a top-down Robotiq Hand-E grasp
 on the workpiece's mesh and checks it with the motion planner.
@@ -41,13 +41,6 @@ class AntipodalMeshGraspPlanner(GraspPlannerInterface):
     tool_object_name: str,
     tool_frame_name: str,
   ):
-    # Not yet tested on hardware: remove this check for a supervised hardware
-    # test.
-    if not solution.is_simulated:
-      raise ValueError(
-        "The antipodal mesh grasp planner is for simulation only; it has not "
-        "been tested on hardware."
-      )
     if not robot_object_name:
       raise ValueError(
         "The antipodal mesh grasp planner needs the robot object name."
@@ -85,9 +78,13 @@ class AntipodalMeshGraspPlanner(GraspPlannerInterface):
         pregrasp_frame=pregrasp_frame_name,
         pregrasp_distance_m=self._config.antipodal_mesh_pregrasp_distance_m,
         max_approach_tilt_deg=self._config.antipodal_mesh_max_approach_tilt_deg,
+        collision_margin_m=self._config.antipodal_mesh_collision_margin_m,
         contact_edge_margin_m=self._config.antipodal_mesh_contact_edge_margin_m,
         jaw_min_width_m=self._jaws.min_width_m,
         jaw_max_width_m=self._jaws.max_width_m,
         jaw_contact_depth_m=self._jaws.contact_depth_m,
+        jaw_pad_width_m=self._jaws.pad_width_m,
+        jaw_pad_overhang_m=self._jaws.pad_overhang_m,
+        jaw_finger_thickness_m=self._jaws.finger_thickness_m,
       ),
     )
