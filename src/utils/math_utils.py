@@ -118,6 +118,19 @@ def resolve_pinch_gripper_resource(
   return handle
 
 
+def resource_supports_service_state(handle: Any | None) -> bool:
+  """Returns whether a resource handle advertises the ServiceState interface."""
+  if handle is None:
+    return False
+  resource_types = getattr(handle, "types", None)
+  if not isinstance(resource_types, (list, tuple, set)):
+    return False
+  return (
+    "intrinsic_proto.services.v1.ServiceState" in resource_types
+    or "grpc://intrinsic_proto.services.v1.ServiceState" in resource_types
+  )
+
+
 def create_transform_node_ref(
   object_name: str, frame_name: str | None = None
 ) -> Any:

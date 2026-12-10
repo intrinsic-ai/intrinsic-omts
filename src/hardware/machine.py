@@ -30,6 +30,7 @@ from src.utils.math_utils import (
   object_exists_in_world,
   resolve_adio_resource,
   resolve_pinch_gripper_resource,
+  resource_supports_service_state,
 )
 from src.utils.script_utils import create_dwell_task
 
@@ -116,6 +117,9 @@ class DioCncMachine(CncMachineInterface):
     )
     self._control_pinch_gripper_skill = getattr(
       solution.skills.ai.intrinsic, "control_pinch_gripper", None
+    )
+    self._enable_gripper_skill = getattr(
+      solution.skills.ai.intrinsic, "enable_gripper", None
     )
 
   def _build_dio_set_task(
@@ -263,7 +267,7 @@ class DioCncMachine(CncMachineInterface):
     task_name: str,
     dwell_name: str,
   ) -> bt.Node | None:
-    """Builds a `control_pinch_gripper` + settle dwell sequence for the vise."""
+    """Builds an enable + `control_pinch_gripper` + settle dwell sequence."""
     if self._control_pinch_gripper_skill is None or not self._vise_object_name:
       return None
     vise_resource = resolve_pinch_gripper_resource(
@@ -292,14 +296,27 @@ class DioCncMachine(CncMachineInterface):
         release=req_cls(),
       )
 
-    children: list[bt.Node] = [
-      bt.Task(action=action, name=task_name),
-      create_dwell_task(
-        dwell_time_sec=_VISE_SETTLE_TIME_SEC,
-        solution=self._solution,
-        task_name=dwell_name,
-      ),
-    ]
+    children: list[bt.Node] = []
+    if (
+      self._enable_gripper_skill is not None
+      and resource_supports_service_state(vise_resource)
+    ):
+      children.append(
+        bt.Task(
+          action=self._enable_gripper_skill(gripper=vise_resource),
+          name="Enable CNC Vise",
+        )
+      )
+    children.extend(
+      [
+        bt.Task(action=action, name=task_name),
+        create_dwell_task(
+          dwell_time_sec=_VISE_SETTLE_TIME_SEC,
+          solution=self._solution,
+          task_name=dwell_name,
+        ),
+      ]
+    )
     return bt.Sequence(name=task_name, children=children)
 
   def build_open_vise_task(self, name: str | None = None) -> bt.Node:

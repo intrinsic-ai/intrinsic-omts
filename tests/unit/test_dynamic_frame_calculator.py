@@ -32,6 +32,7 @@ from src.utils.math_utils import (
   normalize_motion_types,
   object_exists_in_world,
   resolve_pinch_gripper_resource,
+  resource_supports_service_state,
 )
 from src.utils.random_placement import (
   randomize_placement_frame,
@@ -582,6 +583,20 @@ class MathUtilsTest(absltest.TestCase):
     self.assertIsNone(resolve_pinch_gripper_resource(solution, "bad_types"))
     self.assertIsNone(resolve_pinch_gripper_resource(solution, "adio"))
     self.assertIsNone(resolve_pinch_gripper_resource(solution, "missing"))
+
+  def test_resource_supports_service_state(self) -> None:
+    bare = mock.Mock(types=["intrinsic_proto.services.v1.ServiceState"])
+    prefixed = mock.Mock(
+      types=("grpc://intrinsic_proto.services.v1.ServiceState",)
+    )
+    bad_types = mock.Mock(types="intrinsic_proto.services.v1.ServiceState")
+    incompatible = mock.Mock(types=["intrinsic_proto.eoat.PinchGripper"])
+
+    self.assertFalse(resource_supports_service_state(None))
+    self.assertTrue(resource_supports_service_state(bare))
+    self.assertTrue(resource_supports_service_state(prefixed))
+    self.assertFalse(resource_supports_service_state(bad_types))
+    self.assertFalse(resource_supports_service_state(incompatible))
 
 
 if __name__ == "__main__":

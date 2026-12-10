@@ -449,11 +449,16 @@ class HardwareAdaptersTest(absltest.TestCase):
     self,
     *,
     has_skill: bool = True,
+    has_enable_skill: bool = True,
+    has_service_state: bool = True,
     vise_object_name: str | None = "schunk_egp_64nnb",
   ):
     mock_solution = mock.MagicMock()
     vise_handle = mock.MagicMock()
-    vise_handle.types = ["intrinsic_proto.eoat.PinchGripper"]
+    vise_types = ["intrinsic_proto.eoat.PinchGripper"]
+    if has_service_state:
+      vise_types.append("intrinsic_proto.services.v1.ServiceState")
+    vise_handle.types = vise_types
     mock_solution.resources = {"schunk_egp_64nnb": vise_handle}
     mock_solution.skills.ai.intrinsic.dio_set_output.return_value = (
       bt.PythonScript(function_body="pass")
@@ -477,6 +482,14 @@ class HardwareAdaptersTest(absltest.TestCase):
     mock_control_pinch.intrinsic_proto.eoat.ReleaseRequest = mock_release_req
     mock_solution.skills.ai.intrinsic.control_pinch_gripper = (
       mock_control_pinch if has_skill else None
+    )
+
+    mock_enable_gripper = mock.MagicMock()
+    mock_enable_gripper.return_value = bt.PythonScript(
+      function_body="# enable_vise_cmd\npass"
+    )
+    mock_solution.skills.ai.intrinsic.enable_gripper = (
+      mock_enable_gripper if has_enable_skill else None
     )
 
     machine_config = MachineConfig(
@@ -504,6 +517,7 @@ class HardwareAdaptersTest(absltest.TestCase):
       mock_control_pinch,
       mock_grasp_req,
       mock_release_req,
+      mock_enable_gripper,
     )
 
   def test_dio_cnc_machine_open_vise_uses_control_pinch_gripper(self):
@@ -514,15 +528,20 @@ class HardwareAdaptersTest(absltest.TestCase):
       mock_control_pinch,
       _,
       mock_release_req,
+      mock_enable_gripper,
     ) = self._make_pinch_gripper_machine_fixture()
 
     open_vise_task = machine.build_open_vise_task(name="Open CNC Vise")
     self.assertIsInstance(open_vise_task, bt.Sequence)
     self.assertEqual(
       [c.name for c in open_vise_task.children],
-      ["Open CNC Vise", "Wait for CNC Vise Open (1.0s)"],
+      ["Enable CNC Vise", "Open CNC Vise", "Wait for CNC Vise Open (1.0s)"],
     )
-    open_act_node, open_dwell_node = open_vise_task.children
+    enable_node, open_act_node, open_dwell_node = open_vise_task.children
+    self.assertIn(
+      "# enable_vise_cmd",
+      enable_node.proto.task.execute_code.python_code.function_body,
+    )
     self.assertIn(
       "# pinch_vise_cmd",
       open_act_node.proto.task.execute_code.python_code.function_body,
@@ -531,6 +550,7 @@ class HardwareAdaptersTest(absltest.TestCase):
       "time.sleep(1.0)",
       open_dwell_node.proto.task.execute_code.python_code.function_body,
     )
+    mock_enable_gripper.assert_called_once_with(gripper=vise_handle)
     mock_control_pinch.assert_called_once_with(
       pinch_gripper=vise_handle,
       release=mock_release_req.return_value,
@@ -545,15 +565,20 @@ class HardwareAdaptersTest(absltest.TestCase):
       mock_control_pinch,
       mock_grasp_req,
       _,
+      mock_enable_gripper,
     ) = self._make_pinch_gripper_machine_fixture()
 
     close_vise_task = machine.build_close_vise_task(name="Clamp CNC Vise")
     self.assertIsInstance(close_vise_task, bt.Sequence)
     self.assertEqual(
       [c.name for c in close_vise_task.children],
-      ["Clamp CNC Vise", "Wait for CNC Vise Clamp (1.0s)"],
+      ["Enable CNC Vise", "Clamp CNC Vise", "Wait for CNC Vise Clamp (1.0s)"],
     )
-    close_act_node, close_dwell_node = close_vise_task.children
+    enable_node, close_act_node, close_dwell_node = close_vise_task.children
+    self.assertIn(
+      "# enable_vise_cmd",
+      enable_node.proto.task.execute_code.python_code.function_body,
+    )
     self.assertIn(
       "# pinch_vise_cmd",
       close_act_node.proto.task.execute_code.python_code.function_body,
@@ -562,29 +587,67 @@ class HardwareAdaptersTest(absltest.TestCase):
       "time.sleep(1.0)",
       close_dwell_node.proto.task.execute_code.python_code.function_body,
     )
+    mock_enable_gripper.assert_called_once_with(gripper=vise_handle)
     mock_control_pinch.assert_called_once_with(
       pinch_gripper=vise_handle,
       grasp=mock_grasp_req.return_value,
     )
     mock_solution.skills.ai.intrinsic.dio_set_output.assert_not_called()
 
+  def test_dio_cnc_machine_vise_skips_enable_when_skill_or_service_state_missing(
+    self,
+  ):
+    for has_enable_skill, has_service_state in (
+      (False, True),
+      (True, False),
+    ):
+      with self.subTest(
+        has_enable_skill=has_enable_skill,
+        has_service_state=has_service_state,
+      ):
+        (
+          machine,
+          _,
+          vise_handle,
+          mock_control_pinch,
+          _,
+          mock_release_req,
+          mock_enable_gripper,
+        ) = self._make_pinch_gripper_machine_fixture(
+          has_enable_skill=has_enable_skill,
+          has_service_state=has_service_state,
+        )
+        open_vise_task = machine.build_open_vise_task(name="Open CNC Vise")
+        self.assertIsInstance(open_vise_task, bt.Sequence)
+        self.assertEqual(
+          [c.name for c in open_vise_task.children],
+          ["Open CNC Vise", "Wait for CNC Vise Open (1.0s)"],
+        )
+        mock_enable_gripper.assert_not_called()
+        mock_control_pinch.assert_called_once_with(
+          pinch_gripper=vise_handle,
+          release=mock_release_req.return_value,
+        )
+
   def test_dio_cnc_machine_vise_falls_back_to_dio_when_skill_missing(self):
-    machine, mock_solution, _, _, _, _ = (
+    machine, mock_solution, _, _, _, _, mock_enable_gripper = (
       self._make_pinch_gripper_machine_fixture(has_skill=False)
     )
 
     close_vise_task = machine.build_close_vise_task(name="Clamp CNC Vise")
     self.assertIsInstance(close_vise_task, bt.Sequence)
+    mock_enable_gripper.assert_not_called()
     mock_solution.skills.ai.intrinsic.dio_set_output.assert_called_once()
     mock_solution.skills.ai.intrinsic.update_world.assert_called_once()
 
   def test_dio_cnc_machine_vise_falls_back_to_dio_when_vise_name_unset(self):
-    machine, mock_solution, _, mock_control_pinch, _, _ = (
+    machine, mock_solution, _, mock_control_pinch, _, _, mock_enable_gripper = (
       self._make_pinch_gripper_machine_fixture(vise_object_name=None)
     )
 
     open_vise_task = machine.build_open_vise_task(name="Open CNC Vise")
     self.assertIsInstance(open_vise_task, bt.Task)
+    mock_enable_gripper.assert_not_called()
     mock_control_pinch.assert_not_called()
     mock_solution.skills.ai.intrinsic.dio_set_output.assert_called_once()
     mock_solution.skills.ai.intrinsic.update_world.assert_not_called()
