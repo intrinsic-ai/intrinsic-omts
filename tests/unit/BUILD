@@ -395,6 +395,7 @@ py_test(
         "//models/bracket:bracket_filegroup",
         "//models/camera_mount:camera_mount_filegroup",
         "//models/omts_enclosure:omts_enclosure_filegroup",
+        "//models/pliers:pliers_filegroup",
         "//models/raw_stock_2x3x5:raw_stock_2x3x5_filegroup",
         "//models/schunk_egp_64nnb:schunk_egp_64nnb_filegroup",
     ],

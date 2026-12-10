@@ -150,6 +150,7 @@ intrinsic_solution(
     object_world_updates = select({
         ":is_lab_banana": [
             "//configs:lab_bb_01/ur_module.attachments.updates.pbtxt",
+            "//configs:lab_bb_01/ur_module.limits.updates.pbtxt",
             "//configs:lab_bb_01_objects/waypoints.updates.pbtxt",
             "//configs:lab_bb_01_objects/banana.updates.pbtxt",
             "//configs:lab_bb_01/align_robot.updates.pbtxt",
@@ -157,6 +158,7 @@ intrinsic_solution(
         ],
         ":is_lab_bracket": [
             "//configs:lab_bb_01/ur_module.attachments.updates.pbtxt",
+            "//configs:lab_bb_01/ur_module.limits.updates.pbtxt",
             "//configs:lab_bb_01_objects/waypoints.updates.pbtxt",
             "//configs:lab_bb_01_objects/bracket.updates.pbtxt",
             "//configs:lab_bb_01/align_robot.updates.pbtxt",
@@ -164,6 +166,7 @@ intrinsic_solution(
         ],
         ":is_lab_bb_01": [
             "//configs:lab_bb_01/ur_module.attachments.updates.pbtxt",
+            "//configs:lab_bb_01/ur_module.limits.updates.pbtxt",
             "//configs:lab_bb_01/scene.updates.pbtxt",
             "//configs:lab_bb_01/align_robot.updates.pbtxt",
             "//configs:lab_bb_01/orbbec_gemini.updates.pbtxt",
