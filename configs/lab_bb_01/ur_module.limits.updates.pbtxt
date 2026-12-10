@@ -1,0 +1,73 @@
+# proto-file: intrinsic/world/public/proto/object_world_updates.proto
+# proto-message: intrinsic_proto.world.ObjectWorldUpdates
+
+# Application (software) joint position limits and <=20% initial bring-up
+# velocity/acceleration caps for the UR3e in lab_bb_01.
+#
+# - shoulder_pan_joint (J1) and wrist_2_joint (J5) are constrained to the
+#   front-facing, negative-wrist-2 IK branch so motion planning cannot flip
+#   into the opposite IK branch and collide with the enclosure.
+# - wrist_3_joint (J6) carries the gripper and wrist camera cabling and is
+#   restricted to [-1.8, +3.8397] rad ([-103 deg, +220 deg]).
+# - max_velocity is capped at <=20% of UR3e system limits (3.14 rad/s base,
+#   6.28 rad/s wrist) and max_acceleration at 1.0 rad/s^2 for supervised
+#   hardware testing.
+updates {
+  update_object_joints {
+    object {
+      by_name {
+        object_name: "ur_module"
+      }
+    }
+    joint_application_limits {
+      min_position {
+        values: 0.0         # shoulder_pan_joint (front-facing IK branch)
+        values: -3.1415927  # shoulder_lift_joint
+        values: 0.0         # elbow_joint (elbow-up branch)
+        values: -4.712389   # wrist_1_joint
+        values: -2.8        # wrist_2_joint (negative wrist-2 IK branch)
+        values: -1.8        # wrist_3_joint (-103 deg cable-safe lower bound)
+      }
+      max_position {
+        values: 3.1415927   # shoulder_pan_joint
+        values: -0.3        # shoulder_lift_joint
+        values: 2.772       # elbow_joint
+        values: 0.5         # wrist_1_joint
+        values: -0.3        # wrist_2_joint (prevents wrist-2 branch flip)
+        values: 3.8397244   # wrist_3_joint (+220 deg cable-safe upper bound)
+      }
+      max_velocity {
+        values: 0.6   # <=20% of UR3e 3.14 rad/s base joints
+        values: 0.6
+        values: 0.6
+        values: 1.2   # <=20% of UR3e 6.28 rad/s wrist joints
+        values: 1.2
+        values: 1.2
+      }
+      max_acceleration {
+        values: 1.0
+        values: 1.0
+        values: 1.0
+        values: 1.0
+        values: 1.0
+        values: 1.0
+      }
+      max_jerk {
+        values: 10000.0
+        values: 10000.0
+        values: 10000.0
+        values: 10000.0
+        values: 10000.0
+        values: 10000.0
+      }
+      max_effort {
+        values: 100.0
+        values: 100.0
+        values: 100.0
+        values: 100.0
+        values: 100.0
+        values: 100.0
+      }
+    }
+  }
+}

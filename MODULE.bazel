@@ -23,6 +23,49 @@ bazel_dep(name = "intrinsic-core")
 git_override(
     module_name = "intrinsic-core",
     commit = INTRINSIC_CORE_COMMIT,
+    # TODO: Remove patch_cmds once INTRINSIC_CORE_COMMIT includes baked
+    # single-root transforms for robotiq_hande GLBs (ros2/rviz#1482).
+    patch_cmds = [
+        """python3 -c '
+import json, pathlib, struct
+for rel in (
+    "intrinsic_control/intrinsic/models/assets/standard_tooling/robotiq_hande/flat_al_finger_visual.glb",
+    "intrinsic_control/intrinsic/models/assets/standard_tooling/robotiq_hande/io_coupler_visual.glb",
+):
+    p = pathlib.Path(rel)
+    raw = p.read_bytes()
+    jlen = struct.unpack_from("<I", raw, 12)[0]
+    gltf = json.loads(raw[20:20 + jlen].decode("utf-8"))
+    scene = gltf["scenes"][gltf.get("scene", 0)]
+    if len(scene["nodes"]) != 1:
+        continue
+    rn = gltf["nodes"][scene["nodes"][0]]
+    if "translation" not in rn:
+        continue
+    tx, ty, tz = (float(c) for c in rn.pop("translation"))
+    blen = struct.unpack_from("<I", raw, 20 + jlen)[0]
+    buf = bytearray(raw[28 + jlen:28 + jlen + blen])
+    for acc_idx in sorted({pr["attributes"]["POSITION"] for pr in gltf["meshes"][rn["mesh"]]["primitives"]}):
+        acc = gltf["accessors"][acc_idx]
+        bv = gltf["bufferViews"][acc["bufferView"]]
+        stride = bv.get("byteStride", 12)
+        base = bv.get("byteOffset", 0) + acc.get("byteOffset", 0)
+        mins, maxs = [float("inf")] * 3, [float("-inf")] * 3
+        for i in range(acc["count"]):
+            off = base + i * stride
+            x, y, z = struct.unpack_from("<3f", buf, off)
+            struct.pack_into("<3f", buf, off, x + tx, y + ty, z + tz)
+            for k, v in enumerate(struct.unpack_from("<3f", buf, off)):
+                mins[k] = min(mins[k], v)
+                maxs[k] = max(maxs[k], v)
+        acc["min"], acc["max"] = mins, maxs
+    jb = json.dumps(gltf, separators=(",", ":")).encode("utf-8")
+    jb += b" " * ((4 - len(jb) % 4) % 4)
+    buf += b"\\x00" * ((4 - len(buf) % 4) % 4)
+    out = struct.pack("<4sII", b"glTF", 2, 28 + len(jb) + len(buf)) + struct.pack("<I4s", len(jb), b"JSON") + jb + struct.pack("<I4s", len(buf), b"BIN\\x00") + bytes(buf)
+    p.write_bytes(out)
+'""",
+    ],
     patch_strip = 1,
     patches = [
         "//bazel/patches:robotiq_hande_finger_offset.patch",

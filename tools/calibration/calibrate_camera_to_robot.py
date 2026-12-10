@@ -315,8 +315,16 @@ def main(argv) -> None:
   except Exception as e:
     raise ValueError(f"Failed to import waypoints from {import_path}: {e}")
 
+  try:
+    camera_resource = solution.resources[_CAMERA.value]
+  except KeyError:
+    raise ValueError(
+      f"Camera '{_CAMERA.value}' not found in solution resources."
+    )
+
   # Initialize calibration service
   initialize_calibration = skills.ai.intrinsic.initialize_calibration(
+    cameras=[camera_resource],
     pose_estimator=pose_estimator,
     calibration_object=calibration_object_ref,
     arm_part=arm_part_ref,

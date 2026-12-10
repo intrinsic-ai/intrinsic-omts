@@ -103,7 +103,12 @@ class MeshWorkpiecesTest(absltest.TestCase):
   def test_workpieces_have_grasp_candidates(self):
     jaws = load_gripper_jaws("robotiq_hande")
     gripper = candidates.GripperModel(
-      jaws.min_width_m, jaws.max_width_m, jaws.contact_depth_m
+      jaws.min_width_m,
+      jaws.max_width_m,
+      jaws.contact_depth_m,
+      pad_width_m=jaws.pad_width_m,
+      pad_overhang_m=jaws.pad_overhang_m,
+      finger_thickness_m=jaws.finger_thickness_m,
     )
     for workpiece, scene_path, mesh_path in _WORKPIECES:
       with self.subTest(workpiece=workpiece):

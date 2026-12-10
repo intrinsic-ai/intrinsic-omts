@@ -1,0 +1,13 @@
+<?xml version="1.0" ?>
+<sdf xmlns:intrinsic="https://intrinsic.ai/" version="1.9">
+  <model name="pliers">
+    <link name="base_link">
+      <visual name="pliers_visual">
+        <geometry><mesh><uri>pliers.glb</uri></mesh></geometry>
+      </visual>
+      <collision name="pliers_collision">
+        <geometry><mesh><uri>pliers.glb</uri></mesh></geometry>
+      </collision>
+    </link>
+  </model>
+</sdf>

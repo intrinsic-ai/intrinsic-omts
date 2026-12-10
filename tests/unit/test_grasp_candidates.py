@@ -69,6 +69,98 @@ def _centered_box(size):
 
 
 class TopDownGraspsTest(absltest.TestCase):
+  def test_full_pad_support_ranks_ahead_of_a_more_central_grasp(self):
+    vertices, triangles = _boxes(
+      ((-0.020, -0.006, -0.015), (0.040, 0.012, 0.030)),
+      ((0.070, -0.025, -0.015), (0.040, 0.050, 0.030)),
+      ((-0.093, -0.003, -0.015), (0.006, 0.006, 0.030)),
+    )
+    gripper = candidates.GripperModel(0.020, 0.060, 0.022, pad_width_m=0.020)
+    args = (vertices, triangles, np.eye(4), gripper)
+    point_contacts = candidates.top_down_grasps(*args, pad_width_m=0.0)
+    pad_contacts = candidates.top_down_grasps(*args)
+
+    self.assertAlmostEqual(point_contacts[0].grasp[0, 3], 0.0)
+    self.assertGreater(pad_contacts[0].grasp[0, 3], 0.070)
+
+  def test_partial_pad_contact_prefers_more_supported_ends(self):
+    gripper = candidates.GripperModel(0.020, 0.060, 0.022, pad_width_m=0.020)
+    args = (*_centered_box((0.040, 0.012, 0.030)), np.eye(4), gripper)
+    point_contacts = candidates.top_down_grasps(*args, pad_width_m=0.0)
+    fallback = candidates.top_down_grasps(*args)
+
+    self.assertNotEmpty(fallback)
+    self.assertLess(abs(point_contacts[0].grasp[1, 3]), 0.001)
+    # A 12 mm face cannot support a 20 mm pad at both ends. Offsetting the
+    # grasp by at least 4 mm does bring one end of each pad onto the face.
+    self.assertBetween(abs(fallback[0].grasp[1, 3]), 0.004, 0.006)
+
+  def test_pads_may_overhang_a_face_by_the_allowed_margin(self):
+    gripper = candidates.GripperModel(
+      0.020, 0.060, 0.022, pad_width_m=0.020, pad_overhang_m=0.005
+    )
+    args = (*_centered_box((0.040, 0.012, 0.030)), np.eye(4), gripper)
+
+    # The 20 mm pad overhangs the 12 mm face by 4 mm per side, within 5 mm.
+    found = candidates.top_down_grasps(*args)
+    self.assertNotEmpty(found)
+    self.assertEqual(found[0].supported_pad_ends, 4)
+    self.assertLess(abs(found[0].grasp[1, 3]), 0.001)
+    # A 3 mm allowance is not enough on either side.
+    strict = candidates.top_down_grasps(*args, pad_overhang_m=0.003)
+    self.assertLess(strict[0].supported_pad_ends, 4)
+    with self.assertRaises(ValueError):
+      candidates.top_down_grasps(*args, pad_overhang_m=-0.001)
+
+  def test_finger_thickness_avoids_protrusion_behind_open_pad(self):
+    # Main bar along x in [-30, +30] mm, y in [-45, -25] mm (20 mm wide),
+    # plus a tab behind the +y open jaw at x in [-30, -12] mm, y in [+5, +23] mm.
+    bar = ((-0.030, -0.045, -0.012), (0.060, 0.020, 0.024))
+    tab = ((-0.030, 0.005, -0.012), (0.018, 0.018, 0.024))
+    vertices, triangles = _boxes(bar, tab)
+    thin = candidates.GripperModel(
+      0.010, 0.060, 0.028, pad_width_m=0.026, finger_thickness_m=0.0
+    )
+    thick = candidates.GripperModel(
+      0.010, 0.060, 0.028, pad_width_m=0.026, finger_thickness_m=0.015
+    )
+
+    thin_best = candidates.top_down_grasps(
+      vertices, triangles, np.eye(4), thin
+    )[0]
+    thick_best = candidates.top_down_grasps(
+      vertices, triangles, np.eye(4), thick
+    )[0]
+
+    # Without finger thickness, the -x pad edge overhangs x = -12 mm.
+    self.assertLess(thin_best.grasp[0, 3], 0.0)
+    # With finger thickness, the grasp shifts clear of the tab (+x side).
+    self.assertGreater(thick_best.grasp[0, 3], 0.0)
+
+  def test_concave_pad_edge_allows_closing_when_open_finger_clears(self):
+    # A 36 mm wide bar centered at the origin with shallow 2 mm steps sitting
+    # 1 mm in front of the +y face at x in [-16, -8] and [+8, +16] mm.
+    # For a center grasp (x = 0, pad_width = 20 mm), the outer pad edges at
+    # x = +-10 mm meet the steps 3 mm before the center contact, while the open
+    # 60 mm finger (y in [30, 45] mm) still clears them cleanly.
+    bar = ((-0.014, -0.018, -0.012), (0.028, 0.036, 0.024))
+    left_ear = ((-0.016, 0.019, -0.012), (0.008, 0.002, 0.024))
+    right_ear = ((0.008, 0.019, -0.012), (0.008, 0.002, 0.024))
+    vertices, triangles = _boxes(bar, left_ear, right_ear)
+    gripper = candidates.GripperModel(
+      0.010,
+      0.060,
+      0.034,
+      pad_width_m=0.020,
+      pad_overhang_m=0.005,
+      finger_thickness_m=0.015,
+    )
+
+    found = candidates.top_down_grasps(vertices, triangles, np.eye(4), gripper)
+
+    self.assertNotEmpty(found)
+    self.assertLess(abs(found[0].grasp[0, 3]), 0.006)
+
   def test_box_is_grasped_across_its_narrow_side(self):
     found = candidates.top_down_grasps(
       *_centered_box((0.04, 0.1, 0.03)),
