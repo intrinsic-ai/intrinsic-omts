@@ -4,18 +4,19 @@
 # Application (software) joint position limits for the UR3e of the lab_bb_01
 # cell.
 #
-# wrist_3_joint (joint 6) carries the gripper and wrist camera cabling, so its
-# rotation is restricted to [-130 deg, +60 deg] (~+/-95 deg CW/CCW around the
-# cable-neutral operating pose at -34 deg / -0.59 rad) instead of the UR3e
-# default infinite wrist_3 rotation.
+# - shoulder_pan_joint (J1) through wrist_2_joint (J5) are constrained to the
+#   front-facing, elbow-up, negative-wrist-2 IK branch so motion planning
+#   cannot flip into the opposite IK branch and stretch or wind the external
+#   dresspack along the arm.
+# - wrist_3_joint (J6) carries the gripper and wrist camera cabling, so its
+#   rotation is restricted to [-130 deg, +60 deg] (~+/-95 deg CW/CCW around the
+#   cable-neutral operating pose at -34 deg / -0.59 rad) instead of the UR3e
+#   default infinite wrist_3 rotation.
 #
-# intrinsic_proto.JointLimitsUpdate replaces a limit field as a whole, so all
-# six joints have to be listed in kinematic order even though only
-# wrist_3_joint deviates from the UR3e defaults in
+# Velocity, acceleration, jerk, and effort limits are left unset and therefore
+# keep the UR3e defaults in
 # @intrinsic-core//intrinsic_control/intrinsic/models/robot_definitions/ur:
-# ur3e/ur3e_limits.updates.pbtxt (95% of the system limits). Velocity,
-# acceleration, jerk, and effort limits are left unset and therefore keep
-# those defaults.
+# ur3e/ur3e_limits.updates.pbtxt (95% of the system limits).
 updates {
   update_object_joints {
     object {
@@ -25,20 +26,20 @@ updates {
     }
     joint_application_limits {
       min_position {
-        values: -6.2203534  # shoulder_pan_joint
-        values: -4.059      # shoulder_lift_joint
-        values: -2.772      # elbow_joint
-        values: -6.2203534  # wrist_1_joint
-        values: -6.2203534  # wrist_2_joint
+        values: 0.0         # shoulder_pan_joint (0 deg, front-facing IK branch)
+        values: -3.1415927  # shoulder_lift_joint (-180 deg)
+        values: 0.0         # elbow_joint (0 deg, elbow-up branch)
+        values: -4.712389   # wrist_1_joint (-270 deg)
+        values: -2.8        # wrist_2_joint (-160.4 deg, negative wrist-2 branch)
         values: -2.2689280  # wrist_3_joint (-130 deg)
       }
       max_position {
-        values: 6.2203534  # shoulder_pan_joint
-        values: 0.9504     # shoulder_lift_joint
-        values: 2.772      # elbow_joint
-        values: 6.2203534  # wrist_1_joint
-        values: 6.2203534  # wrist_2_joint
-        values: 1.0471976  # wrist_3_joint (+60 deg)
+        values: 3.1415927   # shoulder_pan_joint (+180 deg)
+        values: -0.3        # shoulder_lift_joint (-17.2 deg)
+        values: 2.772       # elbow_joint (+158.8 deg)
+        values: 0.5         # wrist_1_joint (+28.6 deg)
+        values: -0.3        # wrist_2_joint (-17.2 deg, prevents wrist-2 flip)
+        values: 1.0471976   # wrist_3_joint (+60 deg)
       }
     }
   }
