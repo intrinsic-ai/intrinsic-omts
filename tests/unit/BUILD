@@ -395,10 +395,24 @@ py_test(
         "//models/bracket:bracket_filegroup",
         "//models/camera_mount:camera_mount_filegroup",
         "//models/omts_enclosure:omts_enclosure_filegroup",
+        "//models/orbbec_iso50_mount:orbbec_iso50_mount_filegroup",
         "//models/raw_stock_2x3x5:raw_stock_2x3x5_filegroup",
         "//models/schunk_egp_64nnb:schunk_egp_64nnb_filegroup",
     ],
     deps = [
+        "@com_google_absl_py//absl/testing:absltest",
+    ],
+)
+
+py_test(
+    name = "test_robotiq_hande_sdf",
+    srcs = ["test_robotiq_hande_sdf.py"],
+    data = [
+        "//configs:all_configs",
+        "@intrinsic-core//intrinsic_control/intrinsic/models/assets/standard_tooling/robotiq_hande",
+    ],
+    deps = [
+        "@ai_intrinsic_sdks_pip_deps//pyyaml",
         "@com_google_absl_py//absl/testing:absltest",
     ],
 )

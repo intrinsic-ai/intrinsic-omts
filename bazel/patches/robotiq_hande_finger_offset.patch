@@ -22,7 +22,51 @@
        <inertial>
          <mass>0.2</mass>
          <!-- Approximately set assuming a box of uniform density of size 0.015 0.04 0.07 -->
-@@ -160,6 +161,7 @@
+@@ -132,20 +133,29 @@
+           </mesh>
+         </geometry>
+       </visual>
+-      <!-- Simplified fingertip collision geometry carried over from legacy SDF. See b/202207868 -->
+-      <collision name="collision1">
+-        <pose>0.028 0 0.15 0 0 0</pose>
+-        <geometry>
+-          <sphere>
+-            <radius>0.003</radius>
+-          </sphere>
+-        </geometry>
+-      </collision>
+-      <collision name="collision2">
+-        <pose>0.033 0 0.127 0 0 0</pose>
+-        <geometry>
+-          <box>
+-            <size>0.005 0.02 0.02</size>
++      <!-- Primitive box colliders matching flat_al_finger_visual.glb (Z in [0.1115, 0.157] m,
++           inner gripping face at X = +0.025 m, full 21 mm Y pad width, contiguous with collision_rack). -->
++      <collision name="collision_finger_tip">
++        <pose>0.028 0 0.1455 0 0 0</pose>
++        <geometry>
++          <box>
++            <size>0.006 0.021 0.023</size>
++          </box>
++        </geometry>
++      </collision>
++      <collision name="collision_finger_stem">
++        <pose>0.0309 0 0.12275 0 0 0</pose>
++        <geometry>
++          <box>
++            <size>0.0098 0.021 0.0225</size>
++          </box>
++        </geometry>
++      </collision>
++      <collision name="collision_finger_mount">
++        <pose>0.027075 -0.014625 0.115 0 0 0</pose>
++        <geometry>
++          <box>
++            <size>0.01745 0.00825 0.007</size>
+           </box>
+         </geometry>
+       </collision>
+@@ -160,6 +170,7 @@
        </collision>
      </link>
      <link name="gripper_finger2">
@@ -30,3 +74,46 @@
        <inertial>
          <mass>0.2</mass>
          <!-- Approximately set assuming a box of uniform density of size 0.015 0.04 0.07 -->
+@@ -188,20 +199,28 @@
+           </mesh>
+         </geometry>
+       </visual>
+-      <!-- Simplified collision geometry. See b/202207868 -->
+-      <collision name="collision1">
+-        <pose>-0.028 0 0.15 0 0 0</pose>
+-        <geometry>
+-          <sphere>
+-            <radius>0.003</radius>
+-          </sphere>
+-        </geometry>
+-      </collision>
+-      <collision name="collision2">
+-        <pose>-0.033 0 0.127 0 0 0</pose>
+-        <geometry>
+-          <box>
+-            <size>0.005 0.02 0.02</size>
++      <!-- Primitive box colliders matching flat_al_finger_visual.glb (180 deg Z-mirror of gripper_finger1). -->
++      <collision name="collision_finger_tip">
++        <pose>-0.028 0 0.1455 0 0 0</pose>
++        <geometry>
++          <box>
++            <size>0.006 0.021 0.023</size>
++          </box>
++        </geometry>
++      </collision>
++      <collision name="collision_finger_stem">
++        <pose>-0.0309 0 0.12275 0 0 0</pose>
++        <geometry>
++          <box>
++            <size>0.0098 0.021 0.0225</size>
++          </box>
++        </geometry>
++      </collision>
++      <collision name="collision_finger_mount">
++        <pose>-0.027075 0.014625 0.115 0 0 0</pose>
++        <geometry>
++          <box>
++            <size>0.01745 0.00825 0.007</size>
+           </box>
+         </geometry>
+       </collision>
