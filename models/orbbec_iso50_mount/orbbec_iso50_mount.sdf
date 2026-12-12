@@ -1,0 +1,58 @@
+<?xml version="1.0" ?>
+<!--
+Copyright 2026 Intrinsic Innovation LLC
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing, software
+distributed under the License is distributed on an "AS IS" BASIS,
+WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+See the License for the specific language governing permissions and
+limitations under the License.
+-->
+<sdf xmlns:intrinsic="https://intrinsic.ai/" version="1.9">
+  <model name="Orbbec ISO-50 Mount">
+    <link name="base_link">
+      <visual name="base_visual">
+        <pose>0 0 0 0 0 0</pose>
+        <geometry>
+          <mesh>
+            <uri>orbbec_iso50_mount.glb</uri>
+          </mesh>
+        </geometry>
+      </visual>
+      <!-- ISO-50 spacer disc: OD 63 mm, thickness 15 mm (Z in [0, 0.015] m). -->
+      <collision name="flange_disc_collision">
+        <pose>0 0 0.0075 0 0 0</pose>
+        <geometry>
+          <cylinder>
+            <radius>0.0315</radius>
+            <length>0.015</length>
+          </cylinder>
+        </geometry>
+      </collision>
+      <!-- Radial camera bracket arm: 36 mm wide, Y in [-0.049, -0.023] m, Z in [0, 0.010] m. -->
+      <collision name="arm_collision">
+        <pose>0 -0.036 0.005 0 0 0</pose>
+        <geometry>
+          <box>
+            <size>0.036 0.026 0.010</size>
+          </box>
+        </geometry>
+      </collision>
+      <!-- Vertical Orbbec Gemini 335Le ear: 95 mm wide, 5 mm thick, Z in [0, 0.020] m. -->
+      <collision name="camera_ear_collision">
+        <pose>0 -0.0515 0.010 0 0 0</pose>
+        <geometry>
+          <box>
+            <size>0.095 0.005 0.020</size>
+          </box>
+        </geometry>
+      </collision>
+    </link>
+  </model>
+</sdf>

@@ -108,6 +108,7 @@ intrinsic_solution(
         ":is_lab_bb_01": [
             "@intrinsic-core//intrinsic/apps/bluebird_caw/resources:caw_enclosure",
             "@intrinsic-core//intrinsic_control/intrinsic/icon/hardware_modules/universal_robots:ur3e_hardware_module_core",
+            "//models/orbbec_iso50_mount",
         ],
         "//conditions:default": [
             "@intrinsic-core//intrinsic_control/intrinsic/icon/hardware_modules/universal_robots:ur5e_hardware_module_core",
@@ -119,6 +120,7 @@ intrinsic_solution(
     }),
     default_operation_mode = "real",
     instances = [
+        ":camera_mount",
         ":enclosure",
         ":robotiq_pinch_gripper",
         ":gazebo_simulator",
@@ -143,28 +145,33 @@ intrinsic_solution(
         ":is_lab_bb_01": [
         ],
         "//conditions:default": [
-            ":camera_mount",
             ":cnc_enclosure",
             ":schunk_egp_64nnb",
         ],
     }),
     object_world_updates = select({
         ":is_lab_banana": [
+            "//configs:lab_bb_01/ur_module.limits.updates.pbtxt",
             "//configs:lab_bb_01/ur_module.attachments.updates.pbtxt",
+            "//configs:lab_bb_01/camera_mount.updates.pbtxt",
             "//configs:lab_bb_01_objects/waypoints.updates.pbtxt",
             "//configs:lab_bb_01_objects/banana.updates.pbtxt",
             "//configs:lab_bb_01/align_robot.updates.pbtxt",
             "//configs:lab_bb_01/orbbec_gemini.updates.pbtxt",
         ],
         ":is_lab_bracket": [
+            "//configs:lab_bb_01/ur_module.limits.updates.pbtxt",
             "//configs:lab_bb_01/ur_module.attachments.updates.pbtxt",
+            "//configs:lab_bb_01/camera_mount.updates.pbtxt",
             "//configs:lab_bb_01_objects/waypoints.updates.pbtxt",
             "//configs:lab_bb_01_objects/bracket.updates.pbtxt",
             "//configs:lab_bb_01/align_robot.updates.pbtxt",
             "//configs:lab_bb_01/orbbec_gemini.updates.pbtxt",
         ],
         ":is_lab_bb_01": [
+            "//configs:lab_bb_01/ur_module.limits.updates.pbtxt",
             "//configs:lab_bb_01/ur_module.attachments.updates.pbtxt",
+            "//configs:lab_bb_01/camera_mount.updates.pbtxt",
             "//configs:lab_bb_01/scene.updates.pbtxt",
             "//configs:lab_bb_01/align_robot.updates.pbtxt",
             "//configs:lab_bb_01/orbbec_gemini.updates.pbtxt",
@@ -209,7 +216,11 @@ intrinsic_asset_instance(
 
 intrinsic_asset_instance(
     name = "camera_mount",
-    asset = "ai.intrinsic.camera_mount",
+    asset = select({
+        ":is_lab_bb_01": "ai.intrinsic.orbbec_iso50_mount",
+        "//conditions:default": "ai.intrinsic.camera_mount",
+    }),
+    instance_name = "camera_mount",
 )
 
 intrinsic_asset_instance(
