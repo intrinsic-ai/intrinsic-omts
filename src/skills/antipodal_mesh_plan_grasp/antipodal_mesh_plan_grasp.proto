@@ -57,6 +57,11 @@ message AntipodalMeshPlanGraspParams {
   optional double jaw_contact_depth_m = 14;
   // Smallest height between a contact and the workpiece's top or bottom.
   optional double contact_edge_margin_m = 15;
+  // Finger pad span across the contact face, perpendicular to the jaw axis.
+  // Zero or unset disables pad support ranking and pad-edge clearance.
+  optional double jaw_pad_width_m = 16;
+  // How far each pad end may hang past its contact face.
+  optional double jaw_pad_overhang_m = 18;
 }
 
 message AntipodalMeshPlanGraspResult {

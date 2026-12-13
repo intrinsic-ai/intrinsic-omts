@@ -368,6 +368,20 @@ class GraspConfigTest(absltest.TestCase):
     with self.assertRaisesRegex(ValueError, "contact_edge_margin_m"):
       GraspConfig(antipodal_mesh_contact_edge_margin_m=-0.001)
 
+  def test_rejects_invalid_collision_margins(self):
+    for margin in (-0.001, float("nan")):
+      with (
+        self.subTest(margin=margin),
+        self.assertRaisesRegex(ValueError, "antipodal_mesh_collision_margin_m"),
+      ):
+        GraspConfig(antipodal_mesh_collision_margin_m=margin)
+
+  def test_loads_hand_e_pad_geometry(self):
+    jaws = load_gripper_jaws("robotiq_hande")
+    self.assertEqual(jaws.pad_width_m, 0.020)
+    self.assertEqual(jaws.pad_overhang_m, 0.005)
+    self.assertEqual(jaws.contact_depth_m, 0.022)
+
 
 class GraspPlannerFactoryTest(absltest.TestCase):
   """Unit tests for `create_grasp_planner`."""

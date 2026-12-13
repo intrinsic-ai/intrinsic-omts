@@ -25,8 +25,6 @@ import dataclasses
 import numpy as np
 
 MAX_TRIANGLES = 10000
-HAND_E_PAD_WIDTH_M = 0.020
-PAD_OVERHANG_M = 0.005
 
 
 @dataclasses.dataclass(frozen=True)
@@ -38,11 +36,17 @@ class GripperModel:
     max_width_m: Jaw gap when fully open.
     contact_depth_m: Distance along the tool z axis from the tool frame to the
       point where the finger pads meet the part.
+    pad_width_m: Optional horizontal pad span across the contact face,
+      perpendicular to the closing direction. Zero disables pad-end checks.
+    pad_overhang_m: Optional distance each pad end may overhang past the
+      contact face while still counting as supported.
   """
 
   min_width_m: float
   max_width_m: float
   contact_depth_m: float
+  pad_width_m: float = 0.0
+  pad_overhang_m: float = 0.0
 
 
 @dataclasses.dataclass(frozen=True)
@@ -135,8 +139,6 @@ def top_down_grasps(
   max_candidates=20,
   preferred_jaw_axis=(1.0, 0.0, 0.0),
   seed=42,
-  pad_width_m=HAND_E_PAD_WIDTH_M,
-  pad_overhang_m=PAD_OVERHANG_M,
 ):
   """Returns grasp candidates in the world frame, best first.
 
@@ -160,13 +162,9 @@ def top_down_grasps(
     preferred_jaw_axis: World direction the tool x axis should be near, such as
       the current tool x axis, to avoid unnecessary wrist rotation.
     seed: Random seed, so planning is repeatable.
-    pad_width_m: Horizontal pad span across the contact face, perpendicular to
-      the closing direction. Defaults to the OMTS Hand-E flat finger's 20 mm
-      span. Set to zero to rank point contacts only.
-    pad_overhang_m: How far each pad may extend past the end of its contact
-      face and still count as supported. Pad support is checked this far
-      inside both pad ends, so the default lets a 20 mm pad overhang by 5 mm.
   """
+  pad_width_m = gripper.pad_width_m
+  pad_overhang_m = gripper.pad_overhang_m
   if not np.isfinite(pad_width_m) or pad_width_m < 0:
     raise ValueError("pad_width_m must be finite and nonnegative.")
   if not np.isfinite(pad_overhang_m) or pad_overhang_m < 0:

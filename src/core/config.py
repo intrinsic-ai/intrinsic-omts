@@ -15,6 +15,7 @@
 """Cell configuration dataclasses and strict YAML loader for OMTS workcells."""
 
 import dataclasses
+import math
 import pathlib
 from typing import Any, TypeVar
 
@@ -237,11 +238,17 @@ class JawGeometry:
       max_width_m: Gap between the finger pads when fully open.
       contact_depth_m: Distance along the tool z axis from the tool frame to
         the finger pads.
+      pad_width_m: Horizontal pad span across the contact face, perpendicular
+        to the closing direction. Zero disables pad-end checks.
+      pad_overhang_m: Distance each pad end may overhang past the contact face
+        while still counting as supported.
   """
 
   min_width_m: float
   max_width_m: float
   contact_depth_m: float
+  pad_width_m: float = 0.0
+  pad_overhang_m: float = 0.0
 
 
 def load_gripper_jaws(name: str) -> JawGeometry:
@@ -279,6 +286,8 @@ class GraspConfig:
         in the estimated workpiece pose.
       antipodal_mesh_contact_edge_margin_m: Smallest height in meters between
         a contact and the workpiece's top or bottom.
+      antipodal_mesh_collision_margin_m: Clearance in meters required by the
+        skill's collision checks.
       moveit_tool_frame_name: MoveIt robot model link used as the grasp TCP.
         This is an SRDF link name, not an Object World frame.
       moveit_group_name: MoveIt planning group for the arm.
@@ -308,6 +317,7 @@ class GraspConfig:
   antipodal_mesh_pregrasp_distance_m: float = 0.1
   antipodal_mesh_max_approach_tilt_deg: float = 10.0
   antipodal_mesh_contact_edge_margin_m: float = 0.005
+  antipodal_mesh_collision_margin_m: float = 0.002
 
   def __post_init__(self) -> None:
     valid = sorted(member.value for member in GraspPlannerType)
@@ -354,6 +364,12 @@ class GraspConfig:
       raise ValueError(
         f"antipodal_mesh_contact_edge_margin_m must not be negative, got "
         f"{self.antipodal_mesh_contact_edge_margin_m}."
+      )
+    collision_margin_m = self.antipodal_mesh_collision_margin_m
+    if not math.isfinite(collision_margin_m) or collision_margin_m < 0.0:
+      raise ValueError(
+        "antipodal_mesh_collision_margin_m must be finite and nonnegative, "
+        f"got {collision_margin_m}."
       )
 
   @property

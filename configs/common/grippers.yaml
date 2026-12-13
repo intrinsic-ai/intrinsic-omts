@@ -9,3 +9,7 @@ robotiq_hande:
   min_width_m: 0.0
   max_width_m: 0.048
   contact_depth_m: 0.022
+  # Each flat pad spans 20 mm across the contact face; a grasp counts as fully
+  # supported when each pad hangs at most 5 mm past a face edge.
+  pad_width_m: 0.020
+  pad_overhang_m: 0.005

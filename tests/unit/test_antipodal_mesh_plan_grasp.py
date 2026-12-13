@@ -14,6 +14,7 @@
 
 """Tests for the antipodal_mesh_plan_grasp skill and its planner backend."""
 
+import dataclasses
 import types
 from unittest import mock
 
@@ -183,7 +184,13 @@ class _Planner:
 
 
 # The Hand-E in configs/common/grippers.yaml.
-_JAWS = JawGeometry(min_width_m=0.01, max_width_m=0.06, contact_depth_m=0.022)
+_JAWS = JawGeometry(
+  min_width_m=0.01,
+  max_width_m=0.06,
+  contact_depth_m=0.022,
+  pad_width_m=0.020,
+  pad_overhang_m=0.005,
+)
 _JAW_PARAMS = {
   "jaw_min_width_m": _JAWS.min_width_m,
   "jaw_max_width_m": _JAWS.max_width_m,
@@ -333,6 +340,14 @@ class AntipodalMeshPlanGraspSkillTest(absltest.TestCase):
     with self.assertRaisesRegex(ValueError, "jaw_contact_depth_m"):
       _execute(_Planner(), jaws=jaws)
 
+  def test_unset_pad_width_disables_pad_ranking(self):
+    params = antipodal_mesh_plan_grasp_pb2.AntipodalMeshPlanGraspParams(
+      **_JAW_PARAMS
+    )
+    self.assertEqual(
+      antipodal_mesh_plan_grasp._gripper(params).pad_width_m, 0.0
+    )
+
 
 class WorkpieceMeshTest(absltest.TestCase):
   def test_reads_a_stored_mesh_in_the_object_frame(self):
@@ -402,7 +417,9 @@ class AntipodalMeshGraspPlannerTest(absltest.TestCase):
   @mock.patch("src.hardware.antipodal_mesh_grasp_planner.bt.Task")
   def test_builds_the_skill_task_on_a_real_deployment(self, unused_task):
     solution = mock.MagicMock(is_simulated=False)
-    config = _mesh_config()
+    config = dataclasses.replace(
+      _mesh_config(), antipodal_mesh_collision_margin_m=0.004
+    )
     planner = AntipodalMeshGraspPlanner(
       solution, config, "ur_module", "gripper", "tool_frame"
     )
@@ -417,6 +434,9 @@ class AntipodalMeshGraspPlannerTest(absltest.TestCase):
     self.assertEqual(kwargs["robot_object"], "ur_module")
     self.assertEqual({key: kwargs[key] for key in _JAW_PARAMS}, _JAW_PARAMS)
     self.assertEqual(kwargs["contact_edge_margin_m"], 0.005)
+    self.assertEqual(kwargs["collision_margin_m"], 0.004)
+    self.assertEqual(kwargs["jaw_pad_width_m"], 0.020)
+    self.assertEqual(kwargs["jaw_pad_overhang_m"], 0.005)
 
 
 if __name__ == "__main__":

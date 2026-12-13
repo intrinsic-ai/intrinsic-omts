@@ -14,6 +14,7 @@
 
 """Tests for top-down mesh grasp candidates."""
 
+import dataclasses
 import math
 
 import numpy as np
@@ -60,7 +61,11 @@ def _boxes(*boxes):
 
 # The Hand-E in configs/common/grippers.yaml.
 _GRIPPER = candidates.GripperModel(
-  min_width_m=0.01, max_width_m=0.06, contact_depth_m=0.022
+  min_width_m=0.01,
+  max_width_m=0.06,
+  contact_depth_m=0.022,
+  pad_width_m=0.020,
+  pad_overhang_m=0.005,
 )
 
 
@@ -76,19 +81,39 @@ class TopDownGraspsTest(absltest.TestCase):
       ((0.070, -0.025, -0.015), (0.040, 0.050, 0.030)),
       ((-0.093, -0.003, -0.015), (0.006, 0.006, 0.030)),
     )
-    gripper = candidates.GripperModel(0.020, 0.060, 0.022)
-    args = (vertices, triangles, np.eye(4), gripper)
-    point_contacts = candidates.top_down_grasps(*args, pad_width_m=0.0)
-    pad_contacts = candidates.top_down_grasps(*args)
+    gripper = candidates.GripperModel(
+      0.020, 0.060, 0.022, pad_width_m=0.020, pad_overhang_m=0.005
+    )
+    point_contacts = candidates.top_down_grasps(
+      vertices,
+      triangles,
+      np.eye(4),
+      dataclasses.replace(gripper, pad_width_m=0.0),
+    )
+    pad_contacts = candidates.top_down_grasps(
+      vertices, triangles, np.eye(4), gripper
+    )
 
     self.assertAlmostEqual(point_contacts[0].grasp[0, 3], 0.0)
     self.assertGreater(pad_contacts[0].grasp[0, 3], 0.070)
 
   def test_partial_pad_contact_prefers_more_supported_ends(self):
-    gripper = candidates.GripperModel(0.020, 0.060, 0.022)
-    args = (*_centered_box((0.040, 0.012, 0.030)), np.eye(4), gripper)
-    point_contacts = candidates.top_down_grasps(*args, pad_width_m=0.0)
-    fallback = candidates.top_down_grasps(*args, pad_overhang_m=0.0)
+    gripper = candidates.GripperModel(
+      0.020, 0.060, 0.022, pad_width_m=0.020, pad_overhang_m=0.005
+    )
+    vertices, triangles = _centered_box((0.040, 0.012, 0.030))
+    point_contacts = candidates.top_down_grasps(
+      vertices,
+      triangles,
+      np.eye(4),
+      dataclasses.replace(gripper, pad_width_m=0.0),
+    )
+    fallback = candidates.top_down_grasps(
+      vertices,
+      triangles,
+      np.eye(4),
+      dataclasses.replace(gripper, pad_overhang_m=0.0),
+    )
 
     self.assertNotEmpty(fallback)
     self.assertLess(abs(point_contacts[0].grasp[1, 3]), 0.001)
@@ -97,19 +122,42 @@ class TopDownGraspsTest(absltest.TestCase):
     self.assertBetween(abs(fallback[0].grasp[1, 3]), 0.004, 0.006)
 
   def test_pads_may_overhang_a_face_by_the_allowed_margin(self):
-    gripper = candidates.GripperModel(0.020, 0.060, 0.022)
-    args = (*_centered_box((0.040, 0.012, 0.030)), np.eye(4), gripper)
+    gripper = candidates.GripperModel(
+      0.020, 0.060, 0.022, pad_width_m=0.020, pad_overhang_m=0.005
+    )
+    vertices, triangles = _centered_box((0.040, 0.012, 0.030))
 
     # The 20 mm pad overhangs the 12 mm face by 4 mm per side, within 5 mm.
-    found = candidates.top_down_grasps(*args)
+    found = candidates.top_down_grasps(vertices, triangles, np.eye(4), gripper)
     self.assertNotEmpty(found)
     self.assertEqual(found[0].supported_pad_ends, 4)
     self.assertLess(abs(found[0].grasp[1, 3]), 0.001)
     # A 3 mm allowance is not enough on either side.
-    strict = candidates.top_down_grasps(*args, pad_overhang_m=0.003)
+    strict = candidates.top_down_grasps(
+      vertices,
+      triangles,
+      np.eye(4),
+      dataclasses.replace(gripper, pad_overhang_m=0.003),
+    )
     self.assertLess(strict[0].supported_pad_ends, 4)
-    with self.assertRaises(ValueError):
-      candidates.top_down_grasps(*args, pad_overhang_m=-0.001)
+    with self.assertRaisesRegex(ValueError, "pad_overhang_m"):
+      candidates.top_down_grasps(
+        vertices,
+        triangles,
+        np.eye(4),
+        dataclasses.replace(gripper, pad_overhang_m=-0.001),
+      )
+
+  def test_rejects_nonfinite_pad_geometry(self):
+    vertices, triangles = _centered_box((0.040, 0.012, 0.030))
+    for field in ("pad_width_m", "pad_overhang_m"):
+      with self.subTest(field=field), self.assertRaisesRegex(ValueError, field):
+        candidates.top_down_grasps(
+          vertices,
+          triangles,
+          np.eye(4),
+          dataclasses.replace(_GRIPPER, **{field: float("nan")}),
+        )
 
   def test_box_is_grasped_across_its_narrow_side(self):
     found = candidates.top_down_grasps(
