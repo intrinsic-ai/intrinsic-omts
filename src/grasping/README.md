@@ -4,11 +4,7 @@ The `antipodal_mesh` grasp planner picks a Robotiq Hand-E grasp from the
 workpiece's triangle mesh instead of its bounding box, so curved and non-cuboid
 parts can be picked. It is named after its assumption of two opposing
 (antipodal) jaw contacts, so planners for other gripper kinds on a mesh, such
-as suction, can sit next to it. It is **simulation only**: the gripper model comes from the Hand-E
-SDF colliders and is not calibrated against hardware, so the planner refuses to
-start on a real deployment. A supervised hardware test needs that check in
-[`antipodal_mesh_grasp_planner.py`](../hardware/antipodal_mesh_grasp_planner.py)
-removed.
+as suction, can sit next to it.
 
 ## How it works
 
