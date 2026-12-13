@@ -25,6 +25,7 @@ import dataclasses
 import numpy as np
 
 MAX_TRIANGLES = 10000
+HAND_E_PAD_WIDTH_M = 0.020
 
 
 @dataclasses.dataclass(frozen=True)
@@ -51,11 +52,14 @@ class Candidate:
     grasp: 4x4 pose of the tool frame at the contacts, jaws open.
     pregrasp: 4x4 pose of the tool frame above `grasp`.
     width_m: Distance between the two contacts.
+    supported_pad_ends: Number of supported pad ends, or None if pad checks
+      were disabled.
   """
 
   grasp: np.ndarray
   pregrasp: np.ndarray
   width_m: float
+  supported_pad_ends: int | None = None
 
 
 def validate_mesh(vertices, triangles):
@@ -130,13 +134,13 @@ def top_down_grasps(
   max_candidates=20,
   preferred_jaw_axis=(1.0, 0.0, 0.0),
   seed=42,
+  pad_width_m=HAND_E_PAD_WIDTH_M,
 ):
   """Returns grasp candidates in the world frame, best first.
 
-  Candidates are ranked by how close the grasp center is to the part's
-  center, its centroid horizontally and mid-height vertically (a stable,
-  central hold), then by how directly the two surface normals oppose each
-  other.
+  Grasps rank by the number of supported pad ends, then proximity to the
+  part's center (its horizontal centroid and vertical mid-height), then
+  opposing contact normals.
 
   Args:
     vertices: (N, 3) mesh vertices in the object frame.
@@ -154,7 +158,12 @@ def top_down_grasps(
     preferred_jaw_axis: World direction the tool x axis should be near, such as
       the current tool x axis, to avoid unnecessary wrist rotation.
     seed: Random seed, so planning is repeatable.
+    pad_width_m: Horizontal pad span across the contact face, perpendicular to
+      the closing direction. Defaults to the OMTS Hand-E flat finger's 20 mm
+      span. Set to zero to rank point contacts only.
   """
+  if not np.isfinite(pad_width_m) or pad_width_m < 0:
+    raise ValueError("pad_width_m must be finite and nonnegative.")
   rotation, translation = world_t_object[:3, :3], world_t_object[:3, 3]
   corners = vertices[triangles] @ rotation.T + translation
   normals = np.cross(
@@ -211,7 +220,8 @@ def top_down_grasps(
   preferred = np.asarray(preferred_jaw_axis, dtype=float)
 
   candidates, seen = [], set()
-  for i in order[keep[order]]:
+  partial = {}
+  for rank, i in enumerate(order[keep[order]]):
     axis = np.array([inward[i, 0], inward[i, 1], 0.0])
     axis /= np.linalg.norm(axis)
     if axis @ preferred < 0:
@@ -220,7 +230,6 @@ def top_down_grasps(
     key = (*np.round(centers[i] / 0.002).astype(int), yaw)
     if key in seen:
       continue
-    seen.add(key)
     if not _closing_path_clear(
       points[i], inward[i], width[i], gripper, corners
     ):
@@ -231,10 +240,58 @@ def top_down_grasps(
     grasp[:3, 3] = centers[i] - gripper.contact_depth_m * down
     pregrasp = grasp.copy()
     pregrasp[2, 3] += pregrasp_distance_m
-    candidates.append(Candidate(grasp, pregrasp, float(width[i])))
+    jaw_width = float(width[i])
+    supported = None
+    if pad_width_m:
+      supported = _supported_pad_ends(
+        grasp,
+        jaw_width,
+        gripper,
+        pad_width_m,
+        corners,
+        normals,
+        friction_cone_deg,
+      )
+    candidate = Candidate(grasp, pregrasp, jaw_width, supported)
+    if supported is not None and supported < 4:
+      previous = partial.get(key)
+      if previous is None or supported > previous[0]:
+        partial[key] = (supported, rank, candidate)
+      continue
+    seen.add(key)
+    partial.pop(key, None)
+    candidates.append(candidate)
     if len(candidates) == max_candidates:
-      break
+      return candidates
+  fallback = sorted(partial.values(), key=lambda entry: (-entry[0], entry[1]))
+  candidates.extend(
+    entry[2] for entry in fallback[: max_candidates - len(candidates)]
+  )
   return candidates
+
+
+def _supported_pad_ends(
+  pose, width_m, gripper, pad_width_m, corners, normals, friction_cone_deg
+):
+  """Count pad ends with a near-coplanar opposing surface."""
+  center = pose[:3, 3] + pose[:3, 2] * gripper.contact_depth_m
+  outward = np.stack((pose[:3, 0], -pose[:3, 0]))
+  pad_end = pose[:3, 1] * (pad_width_m / 2)
+  open_half_gap = gripper.max_width_m / 2
+  origins = (
+    center + outward[:, None, :] * open_half_gap + np.stack((pad_end, -pad_end))
+  )
+  outward = np.repeat(outward, 2, axis=0)
+  distances = _ray_hits(origins.reshape(-1, 3), -outward, corners)
+  first = distances.argmin(axis=1)
+  depth = distances[np.arange(len(first)), first]
+  expected_depth = open_half_gap - width_m / 2
+  contact_tolerance_m = 0.002
+  facing = np.einsum("ij,ij->i", normals[first], outward)
+  supported = (np.abs(depth - expected_depth) <= contact_tolerance_m) & (
+    facing >= np.cos(np.radians(friction_cone_deg))
+  )
+  return int(np.count_nonzero(supported))
 
 
 def _closing_path_clear(contact, inward, width, gripper, corners):
