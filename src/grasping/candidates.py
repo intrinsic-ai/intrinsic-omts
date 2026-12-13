@@ -25,6 +25,7 @@ import dataclasses
 import numpy as np
 
 MAX_TRIANGLES = 10000
+APPROACH_CLEARANCE_M = 0.002
 
 
 @dataclasses.dataclass(frozen=True)
@@ -37,7 +38,8 @@ class GripperModel:
     contact_depth_m: Distance along the tool z axis from the tool frame to the
       point where the finger pads meet the part.
     pad_width_m: Optional horizontal pad span across the contact face,
-      perpendicular to the closing direction. Zero disables pad-end checks.
+      perpendicular to the closing direction. Zero disables pad-edge clearance
+      and pad-end support checks.
     pad_overhang_m: Optional distance each pad end may overhang past the
       contact face while still counting as supported.
     finger_thickness_m: Finger body thickness behind the open pad face,
@@ -233,6 +235,7 @@ def top_down_grasps(
   offset = np.linalg.norm(centers - center, axis=1)
   order = np.lexsort((-opposing, offset))
   preferred = np.asarray(preferred_jaw_axis, dtype=float)
+  down = np.array([0.0, 0.0, -1.0])
 
   candidates, seen = [], set()
   partial = {}
@@ -245,13 +248,13 @@ def top_down_grasps(
     key = (*np.round(centers[i] / 0.002).astype(int), yaw)
     if key in seen:
       continue
+    pad_axis = np.cross(down, axis)
     if not _closing_path_clear(
-      points[i], inward[i], width[i], gripper, corners, normals
+      points[i], inward[i], width[i], gripper, corners, normals, pad_axis
     ):
       continue
-    down = np.array([0.0, 0.0, -1.0])
     grasp = np.eye(4)
-    grasp[:3, :3] = np.column_stack([axis, np.cross(down, axis), down])
+    grasp[:3, :3] = np.column_stack([axis, pad_axis, down])
     grasp[:3, 3] = centers[i] - gripper.contact_depth_m * down
     pregrasp = grasp.copy()
     pregrasp[2, 3] += pregrasp_distance_m
@@ -332,8 +335,41 @@ def _finger_ray_starts(contact, inward, width, travel, offset):
   )
 
 
-def _closing_path_clear(contact, inward, width, gripper, corners, normals):
-  """True if both finger bodies can close along the jaw axis to the contacts."""
+def _pad_offsets(pad_axis, pad_width_m) -> tuple[np.ndarray, np.ndarray]:
+  """Offsets of the two pad edges from the pad centre."""
+  half = pad_axis * (pad_width_m / 2)
+  return (half, -half)
+
+
+def _pad_edges_clear(
+  contact, inward, width, travel, gripper, corners, normals, pad_axis
+) -> bool:
+  """True if the open finger body at both pad edges is outside the part.
+
+  Only three lines per finger are checked (centre and two edges). Edges
+  need only the finger body plus APPROACH_CLEARANCE_M clear, so a concave
+  part may curve in front of a pad edge while the fingers close. Rays
+  follow the sampled face normal; the tool x axis is its horizontal
+  projection (they differ by at most max_tilt_deg).
+  """
+  required = min(
+    travel - 1e-4, gripper.finger_thickness_m + APPROACH_CLEARANCE_M
+  )
+  directions = np.stack([inward, -inward])
+  for offset in _pad_offsets(pad_axis, gripper.pad_width_m):
+    starts = _finger_ray_starts(contact, inward, width, travel, offset)
+    hits = _ray_hits(starts, directions, corners)
+    if _starts_inside(hits, directions, normals).any():
+      return False
+    if (hits.min(axis=1) < required).any():
+      return False
+  return True
+
+
+def _closing_path_clear(
+  contact, inward, width, gripper, corners, normals, pad_axis
+) -> bool:
+  """True if the finger centres and edges have the required clearance."""
   travel = (gripper.max_width_m - width) / 2 + gripper.finger_thickness_m
   if travel <= 1e-6:
     return True
@@ -342,4 +378,10 @@ def _closing_path_clear(contact, inward, width, gripper, corners, normals):
   hits = _ray_hits(starts, directions, corners)
   if _starts_inside(hits, directions, normals).any():
     return False
-  return bool((hits.min(axis=1) >= travel - 1e-4).all())
+  if not (hits.min(axis=1) >= travel - 1e-4).all():
+    return False
+  if gripper.pad_width_m > 0:
+    return _pad_edges_clear(
+      contact, inward, width, travel, gripper, corners, normals, pad_axis
+    )
+  return True

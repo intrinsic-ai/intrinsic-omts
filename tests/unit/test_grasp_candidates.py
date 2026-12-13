@@ -68,6 +68,21 @@ _GRIPPER = candidates.GripperModel(
   pad_overhang_m=0.005,
 )
 
+_PAD_EDGE_GRIPPER = candidates.GripperModel(
+  0.010,
+  0.060,
+  0.034,
+  pad_width_m=0.020,
+  pad_overhang_m=0.005,
+  finger_thickness_m=0.015,
+)
+
+_BAR_WITH_DEEP_EARS = (
+  ((-0.040, -0.018, -0.012), (0.080, 0.036, 0.024)),
+  ((-0.016, 0.019, -0.012), (0.008, 0.012, 0.024)),
+  ((0.008, 0.019, -0.012), (0.008, 0.012, 0.024)),
+)
+
 
 def _centered_box(size):
   return _boxes(([-s / 2 for s in size], size))
@@ -194,6 +209,58 @@ class TopDownGraspsTest(absltest.TestCase):
     np.testing.assert_array_equal(
       candidates._starts_inside(hits, directions, normals),
       [True, True, False, False],
+    )
+
+  def test_concave_pad_edge_allows_closing_when_open_finger_clears(self):
+    mesh = _boxes(
+      ((-0.014, -0.018, -0.012), (0.028, 0.036, 0.024)),
+      ((-0.016, 0.019, -0.012), (0.008, 0.002, 0.024)),
+      ((0.008, 0.019, -0.012), (0.008, 0.002, 0.024)),
+    )
+
+    found = candidates.top_down_grasps(*mesh, np.eye(4), _PAD_EDGE_GRIPPER)
+
+    self.assertNotEmpty(found)
+    self.assertLess(abs(found[0].grasp[0, 3]), 0.006)
+
+  def test_pad_edge_blocks_a_protrusion_the_pad_centre_misses(self):
+    found = candidates.top_down_grasps(
+      *_boxes(*_BAR_WITH_DEEP_EARS), np.eye(4), _PAD_EDGE_GRIPPER
+    )
+
+    self.assertNotEmpty(found)
+    self.assertGreater(min(abs(c.grasp[0, 3]) for c in found), 0.010)
+
+  def test_zero_pad_width_checks_the_centre_only(self):
+    found = candidates.top_down_grasps(
+      *_boxes(*_BAR_WITH_DEEP_EARS),
+      np.eye(4),
+      dataclasses.replace(_PAD_EDGE_GRIPPER, pad_width_m=0.0),
+    )
+
+    self.assertNotEmpty(found)
+    self.assertLess(min(abs(c.grasp[0, 3]) for c in found), 0.010)
+
+  def test_edge_threshold_is_capped_by_the_closing_travel(self):
+    width = 0.059
+    vertices, triangles = _centered_box((width, 0.040, 0.024))
+    corners = vertices[triangles]
+    normals = np.cross(
+      corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0]
+    )
+
+    # Both pad edges first hit the flat contact face at 15.5 mm of travel.
+    # The uncapped 17 mm requirement would reject this unobstructed grasp.
+    self.assertTrue(
+      candidates._closing_path_clear(
+        np.array([-width / 2, 0.0, 0.0]),
+        np.array([1.0, 0.0, 0.0]),
+        width,
+        _PAD_EDGE_GRIPPER,
+        corners,
+        normals,
+        pad_axis=np.array([0.0, 1.0, 0.0]),
+      )
     )
 
   def test_rejects_invalid_finger_thickness(self):
