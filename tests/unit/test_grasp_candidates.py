@@ -20,7 +20,7 @@ import math
 import numpy as np
 from absl.testing import absltest
 
-from src.grasping import candidates
+from src.grasping import candidates, clearance
 
 # Outward-facing triangles of the unit cube [0, 1]^3.
 _CUBE_TRIANGLES = (
@@ -207,7 +207,7 @@ class TopDownGraspsTest(absltest.TestCase):
     # The first ray leaves through the face diagonal, hitting two triangles.
     self.assertEqual(np.count_nonzero(np.isfinite(hits[0])), 2)
     np.testing.assert_array_equal(
-      candidates._starts_inside(hits, directions, normals),
+      clearance._starts_inside(hits, directions, normals),
       [True, True, False, False],
     )
 
@@ -252,7 +252,7 @@ class TopDownGraspsTest(absltest.TestCase):
     # Both pad edges first hit the flat contact face at 15.5 mm of travel.
     # The uncapped 17 mm requirement would reject this unobstructed grasp.
     self.assertTrue(
-      candidates._closing_path_clear(
+      clearance.closing_path_clear(
         np.array([-width / 2, 0.0, 0.0]),
         np.array([1.0, 0.0, 0.0]),
         width,

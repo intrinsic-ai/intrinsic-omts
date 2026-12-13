@@ -42,6 +42,14 @@ The return then seats the part at its original table pose. It uses the plain
 cycle standoff and no fallback offset, because mesh picks do not retract
 15 mm before closing.
 
+## Code layout
+
+- [`candidates.py`](candidates.py): assembles and ranks top-down grasp poses.
+- [`clearance.py`](clearance.py): checks the closing path at the finger centers and pad edges.
+- [`contacts.py`](contacts.py): samples opposing contacts and checks pad-end support.
+- [`mesh.py`](mesh.py): validates meshes, transforms triangles, and intersects rays.
+- [`params.py`](params.py): defines gripper geometry and planner limits.
+
 ## Configuration
 
 ```yaml

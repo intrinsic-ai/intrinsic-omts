@@ -7,6 +7,10 @@ py_library(
     srcs = [
         "__init__.py",
         "candidates.py",
+        "clearance.py",
+        "contacts.py",
+        "mesh.py",
+        "params.py",
     ],
     deps = ["@ai_intrinsic_sdks_pip_deps//numpy"],
 )
