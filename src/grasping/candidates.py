@@ -26,6 +26,7 @@ import numpy as np
 
 MAX_TRIANGLES = 10000
 HAND_E_PAD_WIDTH_M = 0.020
+PAD_OVERHANG_M = 0.005
 
 
 @dataclasses.dataclass(frozen=True)
@@ -135,6 +136,7 @@ def top_down_grasps(
   preferred_jaw_axis=(1.0, 0.0, 0.0),
   seed=42,
   pad_width_m=HAND_E_PAD_WIDTH_M,
+  pad_overhang_m=PAD_OVERHANG_M,
 ):
   """Returns grasp candidates in the world frame, best first.
 
@@ -161,9 +163,16 @@ def top_down_grasps(
     pad_width_m: Horizontal pad span across the contact face, perpendicular to
       the closing direction. Defaults to the OMTS Hand-E flat finger's 20 mm
       span. Set to zero to rank point contacts only.
+    pad_overhang_m: How far each pad may extend past the end of its contact
+      face and still count as supported. Pad support is checked this far
+      inside both pad ends, so the default lets a 20 mm pad overhang by 5 mm.
   """
   if not np.isfinite(pad_width_m) or pad_width_m < 0:
     raise ValueError("pad_width_m must be finite and nonnegative.")
+  if not np.isfinite(pad_overhang_m) or pad_overhang_m < 0:
+    raise ValueError("pad_overhang_m must be finite and nonnegative.")
+  # Support is checked at both ends of the span that must stay on the face.
+  supported_span_m = max(pad_width_m - 2 * pad_overhang_m, 0.0)
   rotation, translation = world_t_object[:3, :3], world_t_object[:3, 3]
   corners = vertices[triangles] @ rotation.T + translation
   normals = np.cross(
@@ -247,7 +256,7 @@ def top_down_grasps(
         grasp,
         jaw_width,
         gripper,
-        pad_width_m,
+        supported_span_m,
         corners,
         normals,
         friction_cone_deg,
@@ -271,12 +280,12 @@ def top_down_grasps(
 
 
 def _supported_pad_ends(
-  pose, width_m, gripper, pad_width_m, corners, normals, friction_cone_deg
+  pose, width_m, gripper, span_m, corners, normals, friction_cone_deg
 ):
-  """Count pad ends with a near-coplanar opposing surface."""
+  """Count span ends, one per side of each pad, on a near-coplanar face."""
   center = pose[:3, 3] + pose[:3, 2] * gripper.contact_depth_m
   outward = np.stack((pose[:3, 0], -pose[:3, 0]))
-  pad_end = pose[:3, 1] * (pad_width_m / 2)
+  pad_end = pose[:3, 1] * (span_m / 2)
   open_half_gap = gripper.max_width_m / 2
   origins = (
     center + outward[:, None, :] * open_half_gap + np.stack((pad_end, -pad_end))
