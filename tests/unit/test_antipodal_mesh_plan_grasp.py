@@ -190,6 +190,7 @@ _JAWS = JawGeometry(
   contact_depth_m=0.022,
   pad_width_m=0.020,
   pad_overhang_m=0.005,
+  finger_thickness_m=0.015,
 )
 _JAW_PARAMS = {
   "jaw_min_width_m": _JAWS.min_width_m,
@@ -437,6 +438,7 @@ class AntipodalMeshGraspPlannerTest(absltest.TestCase):
     self.assertEqual(kwargs["collision_margin_m"], 0.004)
     self.assertEqual(kwargs["jaw_pad_width_m"], 0.020)
     self.assertEqual(kwargs["jaw_pad_overhang_m"], 0.005)
+    self.assertEqual(kwargs["jaw_finger_thickness_m"], 0.015)
 
 
 if __name__ == "__main__":

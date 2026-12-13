@@ -59,6 +59,7 @@ def _gripper(params):
     contact_depth_m=params.jaw_contact_depth_m,
     pad_width_m=_value(params, "jaw_pad_width_m", 0.0),
     pad_overhang_m=_value(params, "jaw_pad_overhang_m", 0.0),
+    finger_thickness_m=_value(params, "jaw_finger_thickness_m", 0.0),
   )
 
 

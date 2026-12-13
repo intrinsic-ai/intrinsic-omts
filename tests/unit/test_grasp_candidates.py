@@ -59,7 +59,7 @@ def _boxes(*boxes):
   return candidates.validate_mesh(vertices, triangles)
 
 
-# The Hand-E in configs/common/grippers.yaml.
+# Hand-E gap and pad dimensions, with finger thickness left at its default.
 _GRIPPER = candidates.GripperModel(
   min_width_m=0.01,
   max_width_m=0.06,
@@ -157,6 +157,59 @@ class TopDownGraspsTest(absltest.TestCase):
           triangles,
           np.eye(4),
           dataclasses.replace(_GRIPPER, **{field: float("nan")}),
+        )
+
+  def test_finger_thickness_avoids_protrusion_behind_open_pad(self):
+    vertices, triangles = _boxes(
+      ((-0.030, -0.045, -0.012), (0.060, 0.020, 0.024)),
+      ((-0.030, 0.005, -0.012), (0.018, 0.018, 0.024)),
+    )
+    thin = candidates.GripperModel(0.010, 0.060, 0.028, pad_width_m=0.026)
+    thick = dataclasses.replace(thin, finger_thickness_m=0.015)
+
+    thin_candidates = candidates.top_down_grasps(
+      vertices, triangles, np.eye(4), thin
+    )
+    thick_candidates = candidates.top_down_grasps(
+      vertices, triangles, np.eye(4), thick
+    )
+
+    self.assertLess(thin_candidates[0].grasp[0, 3], 0)
+    self.assertGreater(thick_candidates[0].grasp[0, 3], 0)
+
+  def test_starts_inside_uses_the_nearest_hit_facing(self):
+    vertices, triangles = _boxes(((0, 0, 0), (1, 1, 1)))
+    corners = vertices[triangles]
+    normals = np.cross(
+      corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0]
+    )
+    starts = np.array(
+      [[0.5, 0.5, 0.5], [0.3, 0.41, 0.57], [-0.5, 0.5, 0.5], [2, 0.5, 0.5]]
+    )
+    directions = np.repeat([[1.0, 0.0, 0.0]], len(starts), axis=0)
+    hits = candidates._ray_hits(starts, directions, corners)
+
+    # The first ray leaves through the face diagonal, hitting two triangles.
+    self.assertEqual(np.count_nonzero(np.isfinite(hits[0])), 2)
+    np.testing.assert_array_equal(
+      candidates._starts_inside(hits, directions, normals),
+      [True, True, False, False],
+    )
+
+  def test_rejects_invalid_finger_thickness(self):
+    vertices, triangles = _centered_box((0.040, 0.012, 0.030))
+    for thickness in (-0.001, float("nan"), float("inf")):
+      with (
+        self.subTest(thickness=thickness),
+        self.assertRaisesRegex(
+          ValueError, "finger_thickness_m must be finite and nonnegative."
+        ),
+      ):
+        candidates.top_down_grasps(
+          vertices,
+          triangles,
+          np.eye(4),
+          dataclasses.replace(_GRIPPER, finger_thickness_m=thickness),
         )
 
   def test_box_is_grasped_across_its_narrow_side(self):

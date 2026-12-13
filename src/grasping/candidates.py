@@ -40,6 +40,8 @@ class GripperModel:
       perpendicular to the closing direction. Zero disables pad-end checks.
     pad_overhang_m: Optional distance each pad end may overhang past the
       contact face while still counting as supported.
+    finger_thickness_m: Finger body thickness behind the open pad face,
+      checked for clearance along the jaw axis.
   """
 
   min_width_m: float
@@ -47,6 +49,7 @@ class GripperModel:
   contact_depth_m: float
   pad_width_m: float = 0.0
   pad_overhang_m: float = 0.0
+  finger_thickness_m: float = 0.0
 
 
 @dataclasses.dataclass(frozen=True)
@@ -169,6 +172,11 @@ def top_down_grasps(
     raise ValueError("pad_width_m must be finite and nonnegative.")
   if not np.isfinite(pad_overhang_m) or pad_overhang_m < 0:
     raise ValueError("pad_overhang_m must be finite and nonnegative.")
+  if (
+    not np.isfinite(gripper.finger_thickness_m)
+    or gripper.finger_thickness_m < 0
+  ):
+    raise ValueError("finger_thickness_m must be finite and nonnegative.")
   # Support is checked at both ends of the span that must stay on the face.
   supported_span_m = max(pad_width_m - 2 * pad_overhang_m, 0.0)
   rotation, translation = world_t_object[:3, :3], world_t_object[:3, 3]
@@ -238,7 +246,7 @@ def top_down_grasps(
     if key in seen:
       continue
     if not _closing_path_clear(
-      points[i], inward[i], width[i], gripper, corners
+      points[i], inward[i], width[i], gripper, corners, normals
     ):
       continue
     down = np.array([0.0, 0.0, -1.0])
@@ -284,7 +292,7 @@ def _supported_pad_ends(
   center = pose[:3, 3] + pose[:3, 2] * gripper.contact_depth_m
   outward = np.stack((pose[:3, 0], -pose[:3, 0]))
   pad_end = pose[:3, 1] * (span_m / 2)
-  open_half_gap = gripper.max_width_m / 2
+  open_half_gap = gripper.max_width_m / 2 + gripper.finger_thickness_m
   origins = (
     center + outward[:, None, :] * open_half_gap + np.stack((pad_end, -pad_end))
   )
@@ -301,18 +309,37 @@ def _supported_pad_ends(
   return int(np.count_nonzero(supported))
 
 
-def _closing_path_clear(contact, inward, width, gripper, corners):
-  """True if each open fingertip reaches its contact without hitting the part.
+def _starts_inside(hits, directions, normals):
+  """True per ray whose start lies inside the closed mesh.
 
-  The fingertips start `max_width_m` apart, centered on the contacts, and
-  close along the jaw axis. A surface between a fingertip and its contact
-  would stop the finger before it reaches the planned contact.
+  The nearest hit of a ray that starts inside is where it leaves the
+  solid, so that triangle faces along the ray. Using the nearest hit's
+  facing, not the hit count, is unaffected by rays through shared
+  edges or vertices, which `_ray_hits` reports once per triangle.
+  Self-intersecting meshes are not supported.
   """
-  travel = (gripper.max_width_m - width) / 2
+  first = hits.argmin(axis=1)
+  nearest = hits[np.arange(len(first)), first]
+  facing = np.einsum("ij,ij->i", normals[first], directions)
+  return np.isfinite(nearest) & (facing > 0)
+
+
+def _finger_ray_starts(contact, inward, width, travel, offset):
+  """Start points of the two fingers' closing rays, shifted by offset."""
+  far = contact + inward * width
+  return np.stack(
+    [contact - inward * travel + offset, far + inward * travel + offset]
+  )
+
+
+def _closing_path_clear(contact, inward, width, gripper, corners, normals):
+  """True if both finger bodies can close along the jaw axis to the contacts."""
+  travel = (gripper.max_width_m - width) / 2 + gripper.finger_thickness_m
   if travel <= 1e-6:
     return True
-  far = contact + inward * width
-  starts = np.stack([contact - inward * travel, far + inward * travel])
   directions = np.stack([inward, -inward])
-  hits = _ray_hits(starts, directions, corners).min(axis=1)
-  return bool((hits >= travel - 1e-4).all())
+  starts = _finger_ray_starts(contact, inward, width, travel, np.zeros(3))
+  hits = _ray_hits(starts, directions, corners)
+  if _starts_inside(hits, directions, normals).any():
+    return False
+  return bool((hits.min(axis=1) >= travel - 1e-4).all())

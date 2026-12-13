@@ -85,5 +85,6 @@ class AntipodalMeshGraspPlanner(GraspPlannerInterface):
         jaw_contact_depth_m=self._jaws.contact_depth_m,
         jaw_pad_width_m=self._jaws.pad_width_m,
         jaw_pad_overhang_m=self._jaws.pad_overhang_m,
+        jaw_finger_thickness_m=self._jaws.finger_thickness_m,
       ),
     )

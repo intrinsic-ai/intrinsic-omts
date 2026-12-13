@@ -242,6 +242,8 @@ class JawGeometry:
         to the closing direction. Zero disables pad-end checks.
       pad_overhang_m: Distance each pad end may overhang past the contact face
         while still counting as supported.
+      finger_thickness_m: Finger body thickness behind the open pad face,
+        checked for clearance along the jaw axis.
   """
 
   min_width_m: float
@@ -249,6 +251,7 @@ class JawGeometry:
   contact_depth_m: float
   pad_width_m: float = 0.0
   pad_overhang_m: float = 0.0
+  finger_thickness_m: float = 0.0
 
 
 def load_gripper_jaws(name: str) -> JawGeometry:

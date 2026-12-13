@@ -13,3 +13,5 @@ robotiq_hande:
   # supported when each pad hangs at most 5 mm past a face edge.
   pad_width_m: 0.020
   pad_overhang_m: 0.005
+  # The finger body is 15 mm thick behind each pad face.
+  finger_thickness_m: 0.015
