@@ -192,14 +192,26 @@ class ConfigTest(absltest.TestCase):
     raw = yaml.safe_load(
       pathlib.Path("configs/omts/app_config.yaml").read_text(encoding="utf-8")
     )
-    raw["grasp"] = {"antipodal_mesh_gripper": "robotiq_hande"}
-    with tempfile.TemporaryDirectory() as directory:
-      path = pathlib.Path(directory) / "app_config.yaml"
-      path.write_text(yaml.safe_dump(raw), encoding="utf-8")
-      with self.assertRaisesRegex(
-        ValueError, r"moved to grasp\.antipodal_mesh\.gripper"
-      ):
-        load_app_config(path)
+    # The old jaw geometry now comes from the gripper catalogue, so it must
+    # point at `gripper`, not at the rejected `antipodal_mesh.jaws`.
+    for old_key, new_key in (
+      ("antipodal_mesh_gripper", "gripper"),
+      ("antipodal_mesh_jaws", "gripper"),
+      ("antipodal_mesh_pregrasp_distance_m", "pregrasp_distance_m"),
+      ("antipodal_mesh_max_approach_tilt_deg", "max_approach_tilt_deg"),
+      ("antipodal_mesh_contact_edge_margin_m", "contact_edge_margin_m"),
+      ("antipodal_mesh_collision_margin_m", "collision_margin_m"),
+    ):
+      with self.subTest(old_key=old_key):
+        raw["grasp"] = {old_key: 1}
+        with tempfile.TemporaryDirectory() as directory:
+          path = pathlib.Path(directory) / "app_config.yaml"
+          path.write_text(yaml.safe_dump(raw), encoding="utf-8")
+          with self.assertRaisesRegex(
+            ValueError,
+            rf"grasp\.{old_key} .* moved to grasp\.antipodal_mesh\.{new_key}\.",
+          ):
+            load_app_config(path)
 
   def test_antipodal_mesh_must_be_a_mapping(self):
     raw = yaml.safe_load(

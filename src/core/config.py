@@ -595,18 +595,20 @@ def load_app_config(path: str | pathlib.Path) -> AppConfig:
     else None
   )
   grasp = raw_data.get("grasp") or {}
-  for key in (
-    "antipodal_mesh_gripper",
-    "antipodal_mesh_jaws",
-    "antipodal_mesh_pregrasp_distance_m",
-    "antipodal_mesh_max_approach_tilt_deg",
-    "antipodal_mesh_contact_edge_margin_m",
-    "antipodal_mesh_collision_margin_m",
+  # Old flat key -> its key under grasp.antipodal_mesh. Jaw geometry now comes
+  # from the gripper catalogue, so the old jaws key points at `gripper`.
+  for old_key, new_key in (
+    ("antipodal_mesh_gripper", "gripper"),
+    ("antipodal_mesh_jaws", "gripper"),
+    ("antipodal_mesh_pregrasp_distance_m", "pregrasp_distance_m"),
+    ("antipodal_mesh_max_approach_tilt_deg", "max_approach_tilt_deg"),
+    ("antipodal_mesh_contact_edge_margin_m", "contact_edge_margin_m"),
+    ("antipodal_mesh_collision_margin_m", "collision_margin_m"),
   ):
-    if key in grasp:
+    if old_key in grasp:
       raise ValueError(
-        f"grasp.{key} in {file_path} moved to "
-        f"grasp.antipodal_mesh.{key.removeprefix('antipodal_mesh_')}."
+        f"grasp.{old_key} in {file_path} moved to "
+        f"grasp.antipodal_mesh.{new_key}."
       )
   if "antipodal_mesh" in grasp:
     mesh = grasp["antipodal_mesh"]
