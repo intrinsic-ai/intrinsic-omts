@@ -555,6 +555,17 @@ class WithWorkpieceTest(absltest.TestCase):
       "ai.intrinsic.banana_scanned_estimator_text",
     )
 
+  def test_names_the_scanned_pliers_and_their_estimator(self):
+    lab = load_app_config("configs/lab_bb_01/app_config.yaml")
+    pliers = with_workpiece(lab, "pliers_scanned")
+    self.assertEqual(
+      pliers.vision.scene_object_id, "ai.intrinsic.pliers_scanned"
+    )
+    self.assertEqual(
+      pliers.vision.pose_estimator_id,
+      "ai.intrinsic.pliers_scanned_estimator_text",
+    )
+
   def test_shipped_raw_stock_follows_the_naming(self):
     lab = load_app_config("configs/lab_bb_01/app_config.yaml")
     self.assertEqual(with_workpiece(lab, "raw_stock_2x3x5"), lab)

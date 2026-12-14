@@ -78,6 +78,7 @@ py_test(
         "//models/banana:banana_filegroup",
         "//models/banana_scanned:banana_scanned_filegroup",
         "//models/bracket:bracket_filegroup",
+        "//models/pliers_scanned:pliers_scanned_filegroup",
         "//models/raw_stock_2x3x5:raw_stock_2x3x5_filegroup",
     ],
     deps = [
@@ -399,6 +400,7 @@ py_test(
         "//models/camera_mount:camera_mount_filegroup",
         "//models/omts_enclosure:omts_enclosure_filegroup",
         "//models/orbbec_iso50_mount:orbbec_iso50_mount_filegroup",
+        "//models/pliers_scanned:pliers_scanned_filegroup",
         "//models/raw_stock_2x3x5:raw_stock_2x3x5_filegroup",
         "//models/schunk_egp_64nnb:schunk_egp_64nnb_filegroup",
     ],

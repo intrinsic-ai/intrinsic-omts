@@ -51,6 +51,11 @@ _WORKPIECES = (
     "configs/lab_bb_01_objects/bracket.updates.pbtxt",
     "models/bracket/bracket.glb",
   ),
+  (
+    "pliers_scanned",
+    "configs/lab_bb_01_objects/pliers_scanned.updates.pbtxt",
+    "models/pliers_scanned/pliers_scanned.glb",
+  ),
 )
 
 # Top of the table in the lab_bb_01 scene.
