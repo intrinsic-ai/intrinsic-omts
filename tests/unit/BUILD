@@ -102,6 +102,7 @@ py_test(
     deps = [
         "//src/core:config",
         "//src/grasping:candidates",
+        "//tools/grasping:benchmark_grasps_lib",
         "//tools/grasping:grasp_tool_lib",
         "//tools/grasping:plot_grasps_lib",
         "@ai_intrinsic_sdks_pip_deps//numpy",

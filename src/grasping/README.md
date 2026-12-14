@@ -80,7 +80,8 @@ are matched by their coordinates.
 
 These `grasp.antipodal_mesh` settings tune the candidate search. A setting
 left out uses the default. Planning time grows with `num_samples` times the
-mesh's triangle count.
+mesh's triangle count; see the measured
+[planning times](../../tools/grasping/README.md#benchmark).
 
 | Name | Default | Bounds | Meaning |
 | :--- | :--- | :--- | :--- |

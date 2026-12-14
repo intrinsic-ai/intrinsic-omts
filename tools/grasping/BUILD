@@ -16,6 +16,24 @@ py_library(
 )
 
 py_library(
+    name = "benchmark_grasps_lib",
+    srcs = ["benchmark_grasps.py"],
+    deps = [
+        ":grasp_tool_lib",
+        "//src/grasping:candidates",
+    ],
+)
+
+py_binary(
+    name = "benchmark_grasps",
+    srcs = ["benchmark_grasps.py"],
+    main = "benchmark_grasps.py",
+    deps = [
+        ":benchmark_grasps_lib",
+    ],
+)
+
+py_library(
     name = "plot_grasps_lib",
     srcs = ["plot_grasps.py"],
     deps = [

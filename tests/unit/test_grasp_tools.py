@@ -24,7 +24,7 @@ from absl.testing import absltest
 from src.core.config import load_gripper_jaws
 from src.grasping import candidates
 from src.grasping.params import SEARCH_FIELDS
-from tools.grasping import grasp_tool_lib, plot_grasps
+from tools.grasping import benchmark_grasps, grasp_tool_lib, plot_grasps
 
 
 class GraspToolsTest(absltest.TestCase):
@@ -121,6 +121,28 @@ class GraspToolsTest(absltest.TestCase):
 
     with self.assertRaises(FileNotFoundError):
       plot_grasps.run([missing], grasp_tool_lib.DEFAULT_CONFIG, 5, output_dir)
+
+  def test_benchmark_times_each_repeat(self):
+    setup = grasp_tool_lib.load_setup(grasp_tool_lib.DEFAULT_CONFIG)
+
+    results = benchmark_grasps.benchmark(["models/banana/banana.glb"], setup, 2)
+
+    self.assertLen(results, 1)
+    self.assertLen(results[0].seconds, 2)
+    for seconds in results[0].seconds:
+      self.assertGreater(seconds, 0.0)
+    self.assertGreater(results[0].grasps, 0)
+    table = benchmark_grasps.format_table(results, setup, 2)
+    self.assertIn(
+      "| Model | Triangles | Grasps | Median s | Min s | Max s |", table
+    )
+    self.assertIn("| banana |", table)
+
+  def test_benchmark_rejects_zero_repeats(self):
+    setup = grasp_tool_lib.load_setup(grasp_tool_lib.DEFAULT_CONFIG)
+
+    with self.assertRaisesRegex(ValueError, "repeats"):
+      benchmark_grasps.benchmark(["models/banana/banana.glb"], setup, 0)
 
 
 if __name__ == "__main__":

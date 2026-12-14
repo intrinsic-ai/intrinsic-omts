@@ -26,6 +26,36 @@ The PNG shows, in millimetres:
 - Side view, line: the approach from the pre-grasp to the contact centre.
 - Side view, dots: the two contacts.
 
+## Benchmark
+
+Time one grasp plan per mesh, with the settings of `--config` (default
+`configs/lab_bb_01/app_config.yaml`). Reading the GLB is not timed.
+
+```bash
+bazel run //tools/grasping:benchmark_grasps -- [--config PATH] \
+  [--repeats 5] GLB [GLB ...]
+```
+
+The table below is from 2026-12-14, with the default config and:
+
+```bash
+bazel run //tools/grasping:benchmark_grasps -- --repeats 5 \
+  models/banana/banana.glb models/bracket/bracket.glb \
+  models/banana_scanned/banana_scanned.glb \
+  models/pliers_scanned/pliers_scanned.glb
+```
+
+CPU: Intel(R) Core(TM) Ultra 9 285; num_samples 4000; repeats 5
+
+| Model | Triangles | Grasps | Median s | Min s | Max s |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| banana | 240 | 20 | 0.04 | 0.04 | 0.05 |
+| bracket | 92 | 20 | 0.04 | 0.04 | 0.04 |
+| banana_scanned | 8408 | 20 | 1.91 | 1.90 | 1.94 |
+| pliers_scanned | 19710 | 20 | 4.73 | 4.72 | 4.75 |
+
+Measured while other builds may run; rerun the command for current numbers.
+
 ## Check a new model
 
 1. Export a GLB in metres with one mesh and one root node without a transform,
