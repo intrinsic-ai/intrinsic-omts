@@ -48,7 +48,7 @@ cycle standoff and no fallback offset, because mesh picks do not retract
 - [`clearance.py`](clearance.py): checks the closing path at the finger centers and pad edges.
 - [`contacts.py`](contacts.py): samples opposing contacts and checks pad-end support.
 - [`mesh.py`](mesh.py): validates meshes, transforms triangles, and intersects rays.
-- [`params.py`](params.py): defines gripper geometry and planner limits.
+- [`params.py`](params.py): defines gripper geometry and search parameters.
 
 ## Configuration
 
@@ -71,9 +71,28 @@ no default. To plan for another parallel-jaw gripper, add it there.
 
 The skill plans on the workpiece's visual mesh, the `.glb` its SDF names, which
 it reads from the Object World. That mesh must be closed and outward facing,
-with at most 10,000 triangles. Validation rejects open edges, inconsistent
+with at most 25,000 triangles
+(`max_triangles`). Validation rejects open edges, inconsistent
 winding, nonmanifold edges and degenerate triangles; duplicated seam vertices
 are matched by their coordinates.
+
+### Search parameters
+
+These `grasp.antipodal_mesh` settings tune the candidate search. A setting
+left out uses the default. Planning time grows with `num_samples` times the
+mesh's triangle count.
+
+| Name | Default | Bounds | Meaning |
+| :--- | :--- | :--- | :--- |
+| `num_samples` | 4000 | integer, 1 to 20000 | Contact points sampled on the part's side faces. |
+| `max_candidates` | 20 | integer, 1 to 1000 | Grasps returned, best first. |
+| `seed` | 42 | integer, 0 to 2147483647 | Sampling seed; the same seed gives the same grasps. |
+| `max_triangles` | 25000 | integer, 1 to 100000 | Meshes with more triangles are rejected. |
+| `friction_cone_half_angle_deg` | 15.0 | (0, 90) | Max angle of jaw axis to face normal. |
+| `pad_contact_tolerance_m` | 0.002 | [0, 0.01] | Gap at which a pad end still touches. |
+| `pad_edge_approach_clearance_m` | 0.002 | [0, 0.01] | Room past the finger at pad edges. |
+| `dedup_position_m` | 0.002 | (0, 0.05] | Grasps closer than this, and within `dedup_yaw_deg`, count as one. |
+| `dedup_yaw_deg` | 10.0 | (0, 180] | Yaw within which close grasps count as one. |
 
 ## Demo workpieces (Lab BB-01)
 

@@ -19,7 +19,7 @@ import numpy as np
 from src.grasping.params import MAX_TRIANGLES
 
 
-def validate_mesh(vertices, triangles):
+def validate_mesh(vertices, triangles, max_triangles=MAX_TRIANGLES):
   """Returns the mesh as (N, 3) float and (M, 3) int arrays, or raises."""
   vertices = np.asarray(vertices, dtype=float)
   triangles = np.asarray(triangles, dtype=int)
@@ -27,8 +27,8 @@ def validate_mesh(vertices, triangles):
     raise ValueError("vertices must be a list of [x, y, z] points.")
   if triangles.ndim != 2 or triangles.shape[1] != 3:
     raise ValueError("triangles must be a list of vertex index triples.")
-  if not 0 < len(triangles) <= MAX_TRIANGLES:
-    raise ValueError(f"Expected 1 to {MAX_TRIANGLES} triangles.")
+  if not 0 < len(triangles) <= max_triangles:
+    raise ValueError(f"Expected 1 to {max_triangles} triangles.")
   if triangles.min() < 0 or triangles.max() >= len(vertices):
     raise ValueError("A triangle references a missing vertex.")
   if not np.isfinite(vertices).all():

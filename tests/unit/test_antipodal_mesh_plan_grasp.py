@@ -28,6 +28,7 @@ from intrinsic.skills.python import skill_interface
 from intrinsic.world.proto import object_world_service_pb2
 
 from src.core.config import AntipodalMeshConfig, GraspConfig, JawGeometry
+from src.grasping.params import SEARCH_FIELDS
 from src.hardware.antipodal_mesh_grasp_planner import AntipodalMeshGraspPlanner
 from src.skills.antipodal_mesh_plan_grasp import (
   antipodal_mesh_plan_grasp,
@@ -206,6 +207,7 @@ def _execute(
   grasp_frame="grasp",
   pregrasp_frame="pre_grasp",
   jaws=None,
+  search=None,
 ):
   world = world or _World()
   request = types.SimpleNamespace(
@@ -217,6 +219,7 @@ def _execute(
       grasp_frame=grasp_frame,
       pregrasp_frame=pregrasp_frame,
       **(_JAW_PARAMS if jaws is None else jaws),
+      **(search or {}),
     )
   )
   context = types.SimpleNamespace(
@@ -349,6 +352,14 @@ class AntipodalMeshPlanGraspSkillTest(absltest.TestCase):
       antipodal_mesh_plan_grasp._gripper(params).pad_width_m, 0.0
     )
 
+  def test_max_triangles_reaches_mesh_validation(self):
+    with self.assertRaisesRegex(ValueError, "triangles"):
+      _execute(_Planner(), search={"num_samples": 500, "max_triangles": 11})
+
+  def test_rejects_an_out_of_range_search_parameter(self):
+    with self.assertRaisesRegex(ValueError, "num_samples"):
+      _execute(_Planner(), search={"num_samples": 0})
+
 
 class WorkpieceMeshTest(absltest.TestCase):
   def test_reads_a_stored_mesh_in_the_object_frame(self):
@@ -444,6 +455,40 @@ class AntipodalMeshGraspPlannerTest(absltest.TestCase):
     self.assertEqual(kwargs["jaw_pad_width_m"], 0.020)
     self.assertEqual(kwargs["jaw_pad_overhang_m"], 0.005)
     self.assertEqual(kwargs["jaw_finger_thickness_m"], 0.015)
+
+  @mock.patch("src.hardware.antipodal_mesh_grasp_planner.bt.Task")
+  def test_passes_only_the_configured_search_parameters(self, unused_task):
+    for settings in (
+      {},
+      {"num_samples": 500, "friction_cone_half_angle_deg": 20.0},
+    ):
+      with self.subTest(settings=settings):
+        solution = mock.MagicMock()
+        config = _mesh_config()
+        config = dataclasses.replace(
+          config,
+          antipodal_mesh=dataclasses.replace(config.antipodal_mesh, **settings),
+        )
+        AntipodalMeshGraspPlanner(
+          solution, config, "ur_module", "gripper", "tool_frame"
+        ).build_plan_grasp_task("box")
+
+        skill = solution.skills.ai.intrinsic.antipodal_mesh_plan_grasp
+        kwargs = skill.call_args.kwargs
+        self.assertEqual(
+          {key: kwargs[key] for key in SEARCH_FIELDS if key in kwargs},
+          settings,
+        )
+
+  def test_every_search_parameter_is_configurable(self):
+    proto_fields = (
+      antipodal_mesh_plan_grasp_pb2.AntipodalMeshPlanGraspParams.DESCRIPTOR
+    ).fields_by_name
+    config_fields = {f.name for f in dataclasses.fields(AntipodalMeshConfig)}
+    for name in SEARCH_FIELDS:
+      with self.subTest(name=name):
+        self.assertIn(name, proto_fields)
+        self.assertIn(name, config_fields)
 
 
 if __name__ == "__main__":

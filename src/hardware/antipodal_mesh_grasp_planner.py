@@ -23,6 +23,7 @@ from typing import Any
 from intrinsic.solutions import behavior_tree as bt
 
 from src.core.config import GRIPPER_CATALOG, GraspConfig
+from src.grasping.params import SEARCH_FIELDS
 from src.hardware.grasping import GraspPlannerInterface
 
 
@@ -86,5 +87,11 @@ class AntipodalMeshGraspPlanner(GraspPlannerInterface):
         jaw_pad_width_m=self._jaws.pad_width_m,
         jaw_pad_overhang_m=self._jaws.pad_overhang_m,
         jaw_finger_thickness_m=self._jaws.finger_thickness_m,
+        # Unset search settings are left to the planner's defaults.
+        **{
+          field: getattr(self._mesh, field)
+          for field in SEARCH_FIELDS
+          if getattr(self._mesh, field) is not None
+        },
       ),
     )

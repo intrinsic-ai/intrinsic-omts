@@ -8,6 +8,7 @@ py_library(
     deps = [
         ":grasping",
         "//src/core:config",
+        "//src/grasping:params",
         "@intrinsic-core//intrinsic_sdk/intrinsic/solutions:behavior_tree",
     ],
 )

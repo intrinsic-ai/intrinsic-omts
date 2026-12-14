@@ -42,7 +42,7 @@ def sample_contacts(
   *,
   max_tilt_deg,
   edge_margin_m,
-  friction_cone_deg,
+  friction_cone_half_angle_deg,
   num_samples,
   seed,
 ) -> ContactSamples | None:
@@ -82,7 +82,7 @@ def sample_contacts(
     np.isfinite(width)
     & (width >= gripper.min_width_m)
     & (width <= gripper.max_width_m)
-    & (opposing >= np.cos(np.radians(friction_cone_deg)))
+    & (opposing >= np.cos(np.radians(friction_cone_half_angle_deg)))
     & (low >= bottom + edge_margin_m)
     & (high <= top - edge_margin_m)
   )
@@ -90,7 +90,15 @@ def sample_contacts(
 
 
 def supported_pad_ends(
-  pose, width_m, gripper, span_m, corners, normals, friction_cone_deg
+  pose,
+  width_m,
+  gripper,
+  span_m,
+  corners,
+  normals,
+  *,
+  friction_cone_half_angle_deg,
+  contact_tolerance_m,
 ):
   """Count span ends, one per side of each pad, on a near-coplanar face."""
   center = pose[:3, 3] + pose[:3, 2] * gripper.contact_depth_m
@@ -105,9 +113,8 @@ def supported_pad_ends(
   first = distances.argmin(axis=1)
   depth = distances[np.arange(len(first)), first]
   expected_depth = open_half_gap - width_m / 2
-  contact_tolerance_m = 0.002
   facing = np.einsum("ij,ij->i", normals[first], outward)
   supported = (np.abs(depth - expected_depth) <= contact_tolerance_m) & (
-    facing >= np.cos(np.radians(friction_cone_deg))
+    facing >= np.cos(np.radians(friction_cone_half_angle_deg))
   )
   return int(np.count_nonzero(supported))

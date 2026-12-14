@@ -12,12 +12,102 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Gripper geometry and limits for mesh grasp planning."""
+"""Gripper geometry and search parameters for mesh grasp planning."""
 
 import dataclasses
+import math
 
-MAX_TRIANGLES = 10000
-APPROACH_CLEARANCE_M = 0.002
+MAX_TRIANGLES = 25000
+FULL_PAD_SUPPORT = 4  # Both ends of both pads.
+
+# (min, max) per field; int bounds are inclusive.
+INT_BOUNDS = {
+  "num_samples": (1, 20000),
+  "max_candidates": (1, 1000),
+  "seed": (0, 2**31 - 1),
+  "max_triangles": (1, 100000),
+}
+# Floats must be finite; open/closed ends as listed.
+FLOAT_BOUNDS = {
+  "friction_cone_half_angle_deg": (0.0, 90.0),  # open (0, 90)
+  "pad_contact_tolerance_m": (0.0, 0.01),  # closed [0, 0.01]
+  "pad_edge_approach_clearance_m": (0.0, 0.01),  # closed [0, 0.01]
+  "dedup_position_m": (0.0, 0.05),  # (0, 0.05]
+  "dedup_yaw_deg": (0.0, 180.0),  # (0, 180]
+}
+# Whether each end of a float range is itself allowed.
+_CLOSED_ENDS = {
+  "friction_cone_half_angle_deg": (False, False),
+  "pad_contact_tolerance_m": (True, True),
+  "pad_edge_approach_clearance_m": (True, True),
+  "dedup_position_m": (False, True),
+  "dedup_yaw_deg": (False, True),
+}
+
+
+@dataclasses.dataclass(frozen=True)
+class SearchParams:
+  """Tunes the grasp candidate search.
+
+  Attributes:
+    num_samples: Contact points sampled on the part's side faces.
+    max_candidates: Maximum number of distinct candidates to return.
+    seed: Sampling seed, so planning is repeatable.
+    max_triangles: Meshes with more triangles are rejected.
+    friction_cone_half_angle_deg: Largest angle between the jaw axis and
+      either contact face normal.
+    pad_contact_tolerance_m: Gap at which a pad end still touches.
+    pad_edge_approach_clearance_m: Room required past the finger body at the
+      pad edges.
+    dedup_position_m: Grasps closer than this, and within `dedup_yaw_deg`,
+      count as one.
+    dedup_yaw_deg: Yaw step used to tell grasps apart.
+  """
+
+  num_samples: int = 4000
+  max_candidates: int = 20
+  seed: int = 42
+  max_triangles: int = MAX_TRIANGLES
+  friction_cone_half_angle_deg: float = 15.0
+  pad_contact_tolerance_m: float = 0.002
+  pad_edge_approach_clearance_m: float = 0.002
+  dedup_position_m: float = 0.002
+  dedup_yaw_deg: float = 10.0
+
+  def __post_init__(self):
+    for name in SEARCH_FIELDS:
+      check_search_value(name, getattr(self, name))
+
+
+SEARCH_FIELDS = tuple(f.name for f in dataclasses.fields(SearchParams))
+
+
+def check_search_value(name, value, prefix=""):
+  """Raises ValueError naming `prefix + name` if `value` is out of contract.
+
+  Int fields reject bool and non-int types; float fields accept int or float
+  (not bool) and reject NaN/inf.
+  """
+  if name in INT_BOUNDS:
+    low, high = INT_BOUNDS[name]
+    rule = f"an integer in [{low}, {high}]"
+    valid = type(value) is int and low <= value <= high
+  else:
+    low, high = FLOAT_BOUNDS[name]
+    low_closed, high_closed = _CLOSED_ENDS[name]
+    rule = (
+      f"a number in {'[' if low_closed else '('}{low:g}, "
+      f"{high:g}{']' if high_closed else ')'}"
+    )
+    valid = (
+      isinstance(value, (int, float))
+      and not isinstance(value, bool)
+      and math.isfinite(value)
+      and (low <= value if low_closed else low < value)
+      and (value <= high if high_closed else value < high)
+    )
+  if not valid:
+    raise ValueError(f"{prefix}{name} must be {rule}, got {value!r}.")
 
 
 @dataclasses.dataclass(frozen=True)

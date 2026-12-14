@@ -31,6 +31,7 @@ from intrinsic.skills.python import skill_interface
 from intrinsic.world.proto import collision_settings_pb2
 
 from src.grasping import candidates
+from src.grasping import params as params_lib
 from src.skills.antipodal_mesh_plan_grasp import antipodal_mesh_plan_grasp_pb2
 from src.utils.math_utils import create_transform_node_ref
 
@@ -80,7 +81,9 @@ def _matrix(transform):
   return matrix
 
 
-def workpiece_mesh(workpiece, geometry_service):
+def workpiece_mesh(
+  workpiece, geometry_service, max_triangles=params_lib.MAX_TRIANGLES
+):
   """Returns the visual mesh of an Object World object in its own frame."""
   proto = workpiece.proto
   vertices, triangles = [], []
@@ -116,7 +119,9 @@ def workpiece_mesh(workpiece, geometry_service):
   if not vertices:
     raise ValueError(f"{proto.name} has no visual mesh.")
   return candidates.validate_mesh(
-    np.concatenate(vertices), np.concatenate(triangles)
+    np.concatenate(vertices),
+    np.concatenate(triangles),
+    max_triangles=max_triangles,
   )
 
 
@@ -130,6 +135,13 @@ class AntipodalMeshPlanGrasp(skill_interface.Skill):
   def execute(self, request, context):
     params = request.params
     gripper = _gripper(params)
+    search = candidates.SearchParams(
+      **{
+        field: getattr(params, field)
+        for field in params_lib.SEARCH_FIELDS
+        if params.HasField(field)
+      }
+    )
     world = context.object_world
     root = world.root
     workpiece = world.get_object(params.workpiece_object)
@@ -138,7 +150,9 @@ class AntipodalMeshPlanGrasp(skill_interface.Skill):
       root, world.get_frame(params.tool_frame, params.tool_object)
     ).matrix4x4()
 
-    vertices, triangles = workpiece_mesh(workpiece, context.geometry_service)
+    vertices, triangles = workpiece_mesh(
+      workpiece, context.geometry_service, max_triangles=search.max_triangles
+    )
     logging.info(
       "Workpiece mesh: %d triangles, extent %s m.",
       len(triangles),
@@ -153,6 +167,7 @@ class AntipodalMeshPlanGrasp(skill_interface.Skill):
       max_tilt_deg=_value(params, "max_approach_tilt_deg", 10.0),
       edge_margin_m=_value(params, "contact_edge_margin_m", 0.005),
       preferred_jaw_axis=world_t_tool[:3, 0],
+      search=search,
     )
     settings = collision_settings_pb2.CollisionSettings(
       minimum_margin=_value(params, "collision_margin_m", 0.002)

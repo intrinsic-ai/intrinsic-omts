@@ -64,6 +64,16 @@ message AntipodalMeshPlanGraspParams {
   optional double jaw_finger_thickness_m = 17;
   // How far each pad end may hang past its contact face.
   optional double jaw_pad_overhang_m = 18;
+  // Grasp search parameters; unset uses the planner default.
+  optional int32 num_samples = 19;
+  optional int32 max_candidates = 20;
+  optional int32 seed = 21;
+  optional int32 max_triangles = 22;
+  optional double friction_cone_half_angle_deg = 23;
+  optional double pad_contact_tolerance_m = 24;
+  optional double pad_edge_approach_clearance_m = 25;
+  optional double dedup_position_m = 26;
+  optional double dedup_yaw_deg = 27;
 }
 
 message AntipodalMeshPlanGraspResult {

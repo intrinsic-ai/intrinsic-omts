@@ -22,6 +22,7 @@ from typing import Any, TypeVar
 import yaml
 
 from src.core.types import GraspPlannerType, Touchdown
+from src.grasping.params import SEARCH_FIELDS, check_search_value
 
 _T = TypeVar("_T")
 
@@ -285,6 +286,9 @@ class AntipodalMeshConfig:
         the workpiece's top or bottom.
       collision_margin_m: Clearance in meters required by the skill's
         collision checks.
+      num_samples: Grasp search parameter. It and the fields below are
+        described in `src.grasping.params.SearchParams`; None uses the
+        planner default.
   """
 
   gripper: str | None = None
@@ -293,6 +297,15 @@ class AntipodalMeshConfig:
   max_approach_tilt_deg: float = 10.0
   contact_edge_margin_m: float = 0.005
   collision_margin_m: float = 0.002
+  num_samples: int | None = None
+  max_candidates: int | None = None
+  seed: int | None = None
+  max_triangles: int | None = None
+  friction_cone_half_angle_deg: float | None = None
+  pad_contact_tolerance_m: float | None = None
+  pad_edge_approach_clearance_m: float | None = None
+  dedup_position_m: float | None = None
+  dedup_yaw_deg: float | None = None
 
   def __post_init__(self) -> None:
     if self.pregrasp_distance_m <= 0.0:
@@ -316,6 +329,10 @@ class AntipodalMeshConfig:
         "grasp.antipodal_mesh.collision_margin_m must be finite and "
         f"nonnegative, got {collision_margin_m}."
       )
+    for name in SEARCH_FIELDS:
+      value = getattr(self, name)
+      if value is not None:
+        check_search_value(name, value, prefix="grasp.antipodal_mesh.")
 
 
 @dataclasses.dataclass(frozen=True)

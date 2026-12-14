@@ -20,7 +20,7 @@ import math
 import numpy as np
 from absl.testing import absltest
 
-from src.grasping import candidates, clearance
+from src.grasping import candidates, clearance, params
 
 # Outward-facing triangles of the unit cube [0, 1]^3.
 _CUBE_TRIANGLES = (
@@ -260,6 +260,7 @@ class TopDownGraspsTest(absltest.TestCase):
         corners,
         normals,
         pad_axis=np.array([0.0, 1.0, 0.0]),
+        clearance_m=0.002,
       )
     )
 
@@ -454,6 +455,59 @@ class ValidateMeshTest(absltest.TestCase):
     vertices, triangles = _centered_box((0.04, 0.1, 0.03))
     with self.assertRaisesRegex(ValueError, "outward"):
       candidates.validate_mesh(vertices, triangles[:, ::-1])
+
+  def test_search_params_reject_out_of_contract_values(self):
+    for name, value in (
+      ("num_samples", 0),
+      ("num_samples", 20001),
+      ("num_samples", True),
+      ("num_samples", 1.5),
+      ("seed", -1),
+      ("friction_cone_half_angle_deg", 0),
+      ("friction_cone_half_angle_deg", 90),
+      ("friction_cone_half_angle_deg", float("nan")),
+      ("dedup_yaw_deg", 0),
+    ):
+      with (
+        self.subTest(name=name, value=value),
+        self.assertRaisesRegex(ValueError, name),
+      ):
+        candidates.SearchParams(**{name: value})
+    self.assertEqual(candidates.SearchParams(seed=0).seed, 0)
+
+  def test_search_params_defaults(self):
+    expected = {
+      "num_samples": 4000,
+      "max_candidates": 20,
+      "seed": 42,
+      "max_triangles": 25000,
+      "friction_cone_half_angle_deg": 15.0,
+      "pad_contact_tolerance_m": 0.002,
+      "pad_edge_approach_clearance_m": 0.002,
+      "dedup_position_m": 0.002,
+      "dedup_yaw_deg": 10.0,
+    }
+    defaults = candidates.SearchParams()
+    self.assertEqual(
+      {name: getattr(defaults, name) for name in params.SEARCH_FIELDS},
+      expected,
+    )
+
+  def test_rejects_more_triangles_than_the_limit(self):
+    vertices, triangles = _centered_box((0.04, 0.1, 0.03))
+    with self.assertRaisesRegex(ValueError, "triangles"):
+      candidates.validate_mesh(vertices, triangles, max_triangles=11)
+
+  def test_max_candidates_limits_the_result(self):
+    found = candidates.top_down_grasps(
+      *_centered_box((0.04, 0.1, 0.03)),
+      np.eye(4),
+      _GRIPPER,
+      search=candidates.SearchParams(max_candidates=3),
+    )
+
+    self.assertNotEmpty(found)
+    self.assertLessEqual(len(found), 3)
 
 
 if __name__ == "__main__":

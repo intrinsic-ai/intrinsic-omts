@@ -17,7 +17,6 @@
 import numpy as np
 
 from src.grasping.mesh import ray_hits
-from src.grasping.params import APPROACH_CLEARANCE_M
 
 
 def _starts_inside(hits, directions, normals):
@@ -50,19 +49,26 @@ def _pad_offsets(pad_axis, pad_width_m) -> tuple[np.ndarray, np.ndarray]:
 
 
 def _pad_edges_clear(
-  contact, inward, width, travel, gripper, corners, normals, pad_axis
+  contact,
+  inward,
+  width,
+  travel,
+  gripper,
+  corners,
+  normals,
+  pad_axis,
+  *,
+  clearance_m,
 ) -> bool:
   """True if the open finger body at both pad edges is outside the part.
 
   Only three lines per finger are checked (centre and two edges). Edges
-  need only the finger body plus APPROACH_CLEARANCE_M clear, so a concave
+  need only the finger body plus `clearance_m` clear, so a concave
   part may curve in front of a pad edge while the fingers close. Rays
   follow the sampled face normal; the tool x axis is its horizontal
   projection (they differ by at most max_tilt_deg).
   """
-  required = min(
-    travel - 1e-4, gripper.finger_thickness_m + APPROACH_CLEARANCE_M
-  )
+  required = min(travel - 1e-4, gripper.finger_thickness_m + clearance_m)
   directions = np.stack([inward, -inward])
   for offset in _pad_offsets(pad_axis, gripper.pad_width_m):
     starts = _finger_ray_starts(contact, inward, width, travel, offset)
@@ -75,7 +81,15 @@ def _pad_edges_clear(
 
 
 def closing_path_clear(
-  contact, inward, width, gripper, corners, normals, pad_axis
+  contact,
+  inward,
+  width,
+  gripper,
+  corners,
+  normals,
+  pad_axis,
+  *,
+  clearance_m,
 ) -> bool:
   """True if the finger centres and edges have the required clearance."""
   travel = (gripper.max_width_m - width) / 2 + gripper.finger_thickness_m
@@ -90,6 +104,14 @@ def closing_path_clear(
     return False
   if gripper.pad_width_m > 0:
     return _pad_edges_clear(
-      contact, inward, width, travel, gripper, corners, normals, pad_axis
+      contact,
+      inward,
+      width,
+      travel,
+      gripper,
+      corners,
+      normals,
+      pad_axis,
+      clearance_m=clearance_m,
     )
   return True

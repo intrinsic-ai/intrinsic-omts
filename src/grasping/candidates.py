@@ -28,18 +28,26 @@ from src.grasping import mesh
 from src.grasping.clearance import closing_path_clear
 from src.grasping.contacts import sample_contacts, supported_pad_ends
 from src.grasping.mesh import validate_mesh
-from src.grasping.params import MAX_TRIANGLES, GripperModel
+from src.grasping.params import (
+  FULL_PAD_SUPPORT,
+  MAX_TRIANGLES,
+  GripperModel,
+  SearchParams,
+)
 
 __all__ = [
   "Candidate",
   "GripperModel",
   "MAX_TRIANGLES",
+  "SearchParams",
   "top_down_grasps",
   "validate_mesh",
 ]
 
 # Keep the existing direct ray-intersection test's private import working.
 _ray_hits = mesh.ray_hits
+
+_DEFAULT_SEARCH = SearchParams()
 
 
 @dataclasses.dataclass(frozen=True)
@@ -69,11 +77,8 @@ def top_down_grasps(
   pregrasp_distance_m=0.1,
   max_tilt_deg=10.0,
   edge_margin_m=0.005,
-  friction_cone_deg=15.0,
-  num_samples=2000,
-  max_candidates=20,
   preferred_jaw_axis=(1.0, 0.0, 0.0),
-  seed=42,
+  search=_DEFAULT_SEARCH,
 ):
   """Returns grasp candidates in the world frame, best first.
 
@@ -91,12 +96,9 @@ def top_down_grasps(
       horizontal plane, which also absorbs tilt in `world_t_object`.
     edge_margin_m: Smallest height between either contact and the part's
       lowest or highest point.
-    friction_cone_deg: Largest angle between the jaw axis and either normal.
-    num_samples: Surface points to sample.
-    max_candidates: Maximum number of distinct candidates to return.
     preferred_jaw_axis: World direction the tool x axis should be near, such as
       the current tool x axis, to avoid unnecessary wrist rotation.
-    seed: Random seed, so planning is repeatable.
+    search: Sampling, filtering and deduplication parameters.
   """
   pad_width_m = gripper.pad_width_m
   pad_overhang_m = gripper.pad_overhang_m
@@ -121,9 +123,9 @@ def top_down_grasps(
     gripper,
     max_tilt_deg=max_tilt_deg,
     edge_margin_m=edge_margin_m,
-    friction_cone_deg=friction_cone_deg,
-    num_samples=num_samples,
-    seed=seed,
+    friction_cone_half_angle_deg=search.friction_cone_half_angle_deg,
+    num_samples=search.num_samples,
+    seed=search.seed,
   )
   if samples is None:
     return []
@@ -144,13 +146,24 @@ def top_down_grasps(
     axis /= np.linalg.norm(axis)
     if axis @ preferred < 0:
       axis = -axis
-    yaw = round(np.degrees(np.arctan2(axis[1], axis[0])) / 10) % 36
-    key = (*np.round(centers[i] / 0.002).astype(int), yaw)
+    yaw_deg = np.degrees(np.arctan2(axis[1], axis[0]))
+    key = (
+      *np.round(centers[i] / search.dedup_position_m).astype(int),
+      round(yaw_deg / search.dedup_yaw_deg)
+      % max(1, round(360 / search.dedup_yaw_deg)),
+    )
     if key in seen:
       continue
     pad_axis = np.cross(down, axis)
     if not closing_path_clear(
-      points[i], inward[i], width[i], gripper, corners, normals, pad_axis
+      points[i],
+      inward[i],
+      width[i],
+      gripper,
+      corners,
+      normals,
+      pad_axis,
+      clearance_m=search.pad_edge_approach_clearance_m,
     ):
       continue
     grasp = np.eye(4)
@@ -168,10 +181,11 @@ def top_down_grasps(
         supported_span_m,
         corners,
         normals,
-        friction_cone_deg,
+        friction_cone_half_angle_deg=search.friction_cone_half_angle_deg,
+        contact_tolerance_m=search.pad_contact_tolerance_m,
       )
     candidate = Candidate(grasp, pregrasp, jaw_width, supported)
-    if supported is not None and supported < 4:
+    if supported is not None and supported < FULL_PAD_SUPPORT:
       previous = partial.get(key)
       if previous is None or supported > previous[0]:
         partial[key] = (supported, rank, candidate)
@@ -179,10 +193,10 @@ def top_down_grasps(
     seen.add(key)
     partial.pop(key, None)
     candidates.append(candidate)
-    if len(candidates) == max_candidates:
+    if len(candidates) == search.max_candidates:
       return candidates
   fallback = sorted(partial.values(), key=lambda entry: (-entry[0], entry[1]))
   candidates.extend(
-    entry[2] for entry in fallback[: max_candidates - len(candidates)]
+    entry[2] for entry in fallback[: search.max_candidates - len(candidates)]
   )
   return candidates

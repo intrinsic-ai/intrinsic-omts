@@ -419,6 +419,39 @@ class GraspConfigTest(absltest.TestCase):
       ):
         AntipodalMeshConfig(collision_margin_m=margin)
 
+  def test_app_configs_list_every_mesh_setting(self):
+    expected = {f.name for f in dataclasses.fields(AntipodalMeshConfig)}
+    expected.remove("jaws")
+    for path in (
+      "configs/omts/app_config.yaml",
+      "configs/lab_bb_01/app_config.yaml",
+    ):
+      with self.subTest(path=path):
+        raw = yaml.safe_load(pathlib.Path(path).read_text())
+        self.assertEqual(set(raw["grasp"]["antipodal_mesh"]), expected)
+
+  def test_validates_search_settings_on_load(self):
+    for name, value in (
+      ("friction_cone_half_angle_deg", 95),
+      ("num_samples", "many"),
+    ):
+      with (
+        self.subTest(name=name),
+        self.assertRaisesRegex(ValueError, rf"grasp\.antipodal_mesh\.{name}"),
+      ):
+        self._load_mesh_settings({name: value})
+    config = self._load_mesh_settings({"num_samples": 500})
+    self.assertEqual(config.grasp.antipodal_mesh.num_samples, 500)
+
+  def _load_mesh_settings(self, settings):
+    raw = yaml.safe_load(
+      pathlib.Path("configs/omts/app_config.yaml").read_text()
+    )
+    raw["grasp"]["antipodal_mesh"].update(settings)
+    path = pathlib.Path(self.create_tempdir().full_path) / "app_config.yaml"
+    path.write_text(yaml.safe_dump(raw))
+    return load_app_config(path)
+
   def test_loads_hand_e_pad_geometry(self):
     jaws = load_gripper_jaws("robotiq_hande")
     self.assertEqual(jaws.pad_width_m, 0.020)

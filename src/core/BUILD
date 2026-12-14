@@ -29,6 +29,7 @@ py_library(
     srcs = ["config.py"],
     deps = [
         ":types",
+        "//src/grasping:params",
         "@ai_intrinsic_sdks_pip_deps//pyyaml",
     ],
 )
