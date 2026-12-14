@@ -15,10 +15,19 @@ runs the [`antipodal_mesh_plan_grasp`](../skills/antipodal_mesh_plan_grasp/) ski
    samples points on the near-vertical faces of the mesh, casts a ray from each
    point through the part to the opposite contact, and keeps pairs that fit the
    0 to 48 mm jaw opening, whose normals oppose each other within 15 degrees,
-   whose contacts stay at least 5 mm below the part's top and above its bottom,
-   and whose closing fingers do not cross another part of the mesh. Candidates
-   closest to the part's center (centroid horizontally, mid-height vertically)
-   come first.
+   and whose contacts stay at least 5 mm below the part's top and above its
+   bottom. Along each finger's closing line the open finger, including its
+   15 mm body, must start outside the part and reach its contact without
+   crossing the mesh. At both pad edges the finger body plus 2 mm must be clear,
+   so a concave part may still curve in front of a pad edge. Candidates are
+   ranked by pad support first: each 20 mm pad has two ends, and an end counts
+   as supported when the face lies within 2 mm of the planned contact there,
+   allowing each pad to hang up to 5 mm past a face edge. Grasps with all four
+   ends supported come first; partially supported grasps follow only as a
+   fallback, most supported ends first. Within each group, candidates closest
+   to the part's center (centroid horizontally, mid-height vertically) come
+   first, then those whose normals oppose each other most directly. Setting
+   `pad_width_m` to 0 in the gripper catalogue disables the pad checks.
 2. Checks candidates in that order with Core's motion planner: collision-checked
    inverse kinematics at the pregrasp (jaws open), then a collision-checked
    Cartesian-linear plan to the grasp. This uses
