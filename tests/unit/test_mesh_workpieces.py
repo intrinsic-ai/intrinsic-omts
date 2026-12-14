@@ -42,11 +42,19 @@ _WORKPIECES = (
     "models/banana/banana.glb",
   ),
   (
+    "banana_scanned",
+    "configs/lab_bb_01_objects/banana_scanned.updates.pbtxt",
+    "models/banana_scanned/banana_scanned.glb",
+  ),
+  (
     "bracket",
     "configs/lab_bb_01_objects/bracket.updates.pbtxt",
     "models/bracket/bracket.glb",
   ),
 )
+
+# Top of the table in the lab_bb_01 scene.
+_TABLE_TOP_Z_M = 0.672
 
 _INDEX_TYPES = {5121: "<u1", 5123: "<u2", 5125: "<u4"}
 
@@ -114,6 +122,18 @@ class MeshWorkpiecesTest(absltest.TestCase):
           self.assertBetween(
             candidate.width_m, gripper.min_width_m, gripper.max_width_m
           )
+
+  def test_scanned_workpieces_rest_on_the_table(self):
+    scanned = [w for w in _WORKPIECES if w[0].endswith("_scanned")]
+    self.assertNotEmpty(scanned)
+    for workpiece, scene_path, mesh_path in scanned:
+      with self.subTest(workpiece=workpiece):
+        pose = _scene_pose(scene_path, workpiece)
+        np.testing.assert_array_equal(pose[:3, :3], np.eye(3))
+        vertices, _ = _read_glb(mesh_path)
+        self.assertAlmostEqual(
+          float(pose[2, 3] + vertices[:, 2].min()), _TABLE_TOP_Z_M, places=6
+        )
 
 
 if __name__ == "__main__":

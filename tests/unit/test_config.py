@@ -544,6 +544,17 @@ class WithWorkpieceTest(absltest.TestCase):
     )
     self.assertEqual(banana.frames, lab.frames)
 
+  def test_names_the_scanned_banana_and_its_estimator(self):
+    lab = load_app_config("configs/lab_bb_01/app_config.yaml")
+    banana = with_workpiece(lab, "banana_scanned")
+    self.assertEqual(
+      banana.vision.scene_object_id, "ai.intrinsic.banana_scanned"
+    )
+    self.assertEqual(
+      banana.vision.pose_estimator_id,
+      "ai.intrinsic.banana_scanned_estimator_text",
+    )
+
   def test_shipped_raw_stock_follows_the_naming(self):
     lab = load_app_config("configs/lab_bb_01/app_config.yaml")
     self.assertEqual(with_workpiece(lab, "raw_stock_2x3x5"), lab)

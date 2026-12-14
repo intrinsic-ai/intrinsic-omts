@@ -8,6 +8,7 @@ and Intrinsic Scene Object manifests (`.textproto`) bundled into
 
 | Directory | Asset ID | Description |
 | :--- | :--- | :--- |
+| [`banana_scanned/`](banana_scanned/) | `ai.intrinsic.banana_scanned` | Scan of a real banana, a mesh grasping demo workpiece (lab BB-01, simulation only). |
 | [`camera_mount/`](camera_mount/) | `ai.intrinsic.camera_mount` | Wrist bracket mounting the Orbbec Gemini 3D camera to the robot flange. |
 | [`cnc_enclosure/`](cnc_enclosure/) | `ai.intrinsic.cnc_enclosure` | CNC machine tool enclosure with actuated sliding safety door joint. |
 | [`omts_enclosure/`](omts_enclosure/) | `ai.intrinsic.omts_enclosure` | Main robot cell safety enclosure and worktable geometry. |

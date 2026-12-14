@@ -76,6 +76,7 @@ py_test(
     data = [
         "//configs:all_configs",
         "//models/banana:banana_filegroup",
+        "//models/banana_scanned:banana_scanned_filegroup",
         "//models/bracket:bracket_filegroup",
         "//models/raw_stock_2x3x5:raw_stock_2x3x5_filegroup",
     ],
@@ -393,6 +394,7 @@ py_test(
     srcs = ["test_model_glbs.py"],
     data = [
         "//models/banana:banana_filegroup",
+        "//models/banana_scanned:banana_scanned_filegroup",
         "//models/bracket:bracket_filegroup",
         "//models/camera_mount:camera_mount_filegroup",
         "//models/omts_enclosure:omts_enclosure_filegroup",

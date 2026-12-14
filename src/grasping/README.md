@@ -96,7 +96,8 @@ mesh's triangle count.
 
 ## Demo workpieces (Lab BB-01)
 
-The lab cell runs `raw_stock_2x3x5` (the default), `banana` or `bracket`. The
+The lab cell runs `raw_stock_2x3x5` (the default), `banana`, `banana_scanned`
+(an 8 408-triangle scan of a real banana) or `bracket`. The
 demo parts are placed by `configs/lab_bb_01_objects/`. Perception finds the
 part in the image from a text prompt, then fits its mesh, from the scene
 object `ai.intrinsic.$WORKPIECE`, to get the pose. Registering saves the
@@ -105,7 +106,8 @@ prompt and the mesh as the pose estimator
 
 | `WORKPIECE` | `TEXT_PROMPT` |
 | :--- | :--- |
-| `banana` | `yellow banana` |
+| `banana` | `banana` |
+| `banana_scanned` | `banana` |
 | `bracket` | `U-shaped metal bracket` |
 
 Set both variables once, then run the steps below in the same shell.
@@ -114,7 +116,7 @@ Set both variables once, then run the steps below in the same shell.
 
    ```bash
    WORKPIECE=banana
-   TEXT_PROMPT="yellow banana"
+   TEXT_PROMPT="banana"
    ```
 
 2. Deploy the lab cell with the workpiece in simulation:
