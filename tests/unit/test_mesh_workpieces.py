@@ -15,10 +15,8 @@
 """Every mesh workpiece has grasp candidates on its mesh in its scene pose."""
 
 import dataclasses
-import json
 import math
 import pathlib
-import struct
 
 import numpy as np
 from absl.testing import absltest
@@ -27,7 +25,7 @@ from intrinsic.math.python import data_types
 from intrinsic.world.proto import object_world_updates_pb2
 
 from src.core.config import load_gripper_jaws
-from src.grasping import candidates
+from src.grasping import candidates, mesh
 
 # (workpiece, scene updates placing it, its visual mesh)
 _WORKPIECES = (
@@ -61,35 +59,6 @@ _WORKPIECES = (
 # Top of the table in the lab_bb_01 scene.
 _TABLE_TOP_Z_M = 0.672
 
-_INDEX_TYPES = {5121: "<u1", 5123: "<u2", 5125: "<u4"}
-
-
-def _read_glb(path):
-  """Returns (vertices, triangles) of a .glb holding one triangle mesh."""
-  data = pathlib.Path(path).read_bytes()
-  json_length = struct.unpack_from("<I", data, 12)[0]
-  gltf = json.loads(data[20 : 20 + json_length])
-  binary = data[28 + json_length :]
-
-  def read(index, dtype, width):
-    accessor = gltf["accessors"][index]
-    view = gltf["bufferViews"][accessor["bufferView"]]
-    start = view.get("byteOffset", 0) + accessor.get("byteOffset", 0)
-    values = np.frombuffer(binary, dtype, accessor["count"] * width, start)
-    return values.reshape(-1, width)
-
-  (primitive,) = gltf["meshes"][0]["primitives"]
-  vertices = read(primitive["attributes"]["POSITION"], "<f4", 3)
-  if "indices" not in primitive:
-    return candidates.validate_mesh(
-      vertices, np.arange(len(vertices)).reshape(-1, 3)
-    )
-  index_type = _INDEX_TYPES[
-    gltf["accessors"][primitive["indices"]]["componentType"]
-  ]
-  triangles = read(primitive["indices"], index_type, 1).reshape(-1, 3)
-  return candidates.validate_mesh(vertices, triangles)
-
 
 def _scene_pose(scene_path, object_name):
   updates = text_format.Parse(
@@ -120,7 +89,7 @@ class MeshWorkpiecesTest(absltest.TestCase):
     for workpiece, scene_path, mesh_path in _WORKPIECES:
       with self.subTest(workpiece=workpiece):
         found = candidates.top_down_grasps(
-          *_read_glb(mesh_path), _scene_pose(scene_path, workpiece), gripper
+          *mesh.read_glb(mesh_path), _scene_pose(scene_path, workpiece), gripper
         )
         self.assertNotEmpty(found)
         for candidate in found:
@@ -135,7 +104,7 @@ class MeshWorkpiecesTest(absltest.TestCase):
       with self.subTest(workpiece=workpiece):
         pose = _scene_pose(scene_path, workpiece)
         np.testing.assert_array_equal(pose[:3, :3], np.eye(3))
-        vertices, _ = _read_glb(mesh_path)
+        vertices, _ = mesh.read_glb(mesh_path)
         self.assertAlmostEqual(
           float(pose[2, 3] + vertices[:, 2].min()), _TABLE_TOP_Z_M, places=6
         )

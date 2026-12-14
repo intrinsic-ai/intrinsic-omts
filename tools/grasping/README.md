@@ -1,0 +1,38 @@
+# Mesh Grasp Tools (`tools/grasping/`)
+
+Offline checks of the `antipodal_mesh` grasp planner. No cluster, simulator or
+robot is needed.
+
+## Plot planned grasps
+
+```bash
+bazel run //tools/grasping:plot_grasps -- [--config PATH] [--top 5] \
+  [--output_dir /tmp/grasp_plots] GLB [GLB ...]
+```
+
+The part rests on z = 0, unrotated. The planner uses the gripper and
+`grasp.antipodal_mesh` settings of `--config` (default
+`configs/lab_bb_01/app_config.yaml`). Reachability and collisions are not
+checked. Each GLB gives `<output_dir>/<stem>_grasps.png`; the exit status is 1
+if any GLB got no grasps.
+
+The PNG shows, in millimetres:
+
+- Light grey: the mesh, from above (x, y) and from the side (x, z).
+- Red: the best grasp. Blue: the other grasps, up to `--top` in total.
+- Top view, thick lines: the two finger pads.
+- Top view, thin line: the closing direction between the two contacts.
+- Top view, number: the grasp's rank, at the contact centre.
+- Side view, line: the approach from the pre-grasp to the contact centre.
+- Side view, dots: the two contacts.
+
+## Check a new model
+
+1. Export a GLB in metres with one mesh and one root node without a transform,
+   in its resting orientation, Z up.
+2. Run `bazel run //tools/grasping:plot_grasps -- ~/Downloads/part.glb` and
+   open the PNG.
+3. If there are no grasps, or they are on the wrong faces, tune
+   `grasp.antipodal_mesh.*` (commented in the app config) and rerun with
+   `--config`.
+4. To add it as a workpiece, follow [`models/README.md`](../../models/README.md).

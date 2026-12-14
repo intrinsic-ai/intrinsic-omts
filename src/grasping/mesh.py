@@ -14,9 +14,15 @@
 
 """Triangle mesh validation, geometry, and ray intersection."""
 
+import json
+import pathlib
+import struct
+
 import numpy as np
 
 from src.grasping.params import MAX_TRIANGLES
+
+_INDEX_TYPES = {5121: "<u1", 5123: "<u2", 5125: "<u4"}
 
 
 def validate_mesh(vertices, triangles, max_triangles=MAX_TRIANGLES):
@@ -56,6 +62,33 @@ def validate_mesh(vertices, triangles, max_triangles=MAX_TRIANGLES):
   if volume <= 0:
     raise ValueError("The mesh must be closed with outward-facing triangles.")
   return vertices, triangles
+
+
+def read_glb(path, max_triangles=MAX_TRIANGLES):
+  """Returns (vertices, triangles) of a .glb holding one triangle mesh."""
+  data = pathlib.Path(path).read_bytes()
+  json_length = struct.unpack_from("<I", data, 12)[0]
+  gltf = json.loads(data[20 : 20 + json_length])
+  binary = data[28 + json_length :]
+
+  def read(index, dtype, width):
+    accessor = gltf["accessors"][index]
+    view = gltf["bufferViews"][accessor["bufferView"]]
+    start = view.get("byteOffset", 0) + accessor.get("byteOffset", 0)
+    values = np.frombuffer(binary, dtype, accessor["count"] * width, start)
+    return values.reshape(-1, width)
+
+  (primitive,) = gltf["meshes"][0]["primitives"]
+  vertices = read(primitive["attributes"]["POSITION"], "<f4", 3)
+  if "indices" not in primitive:
+    return validate_mesh(
+      vertices, np.arange(len(vertices)).reshape(-1, 3), max_triangles
+    )
+  index_type = _INDEX_TYPES[
+    gltf["accessors"][primitive["indices"]]["componentType"]
+  ]
+  triangles = read(primitive["indices"], index_type, 1).reshape(-1, 3)
+  return validate_mesh(vertices, triangles, max_triangles)
 
 
 def ray_hits(origins, directions, corners):

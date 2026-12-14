@@ -93,6 +93,24 @@ py_test(
 )
 
 py_test(
+    name = "test_grasp_tools",
+    srcs = ["test_grasp_tools.py"],
+    data = [
+        "//configs:all_configs",
+        "//models/banana:banana_filegroup",
+    ],
+    deps = [
+        "//src/core:config",
+        "//src/grasping:candidates",
+        "//tools/grasping:grasp_tool_lib",
+        "//tools/grasping:plot_grasps_lib",
+        "@ai_intrinsic_sdks_pip_deps//numpy",
+        "@ai_intrinsic_sdks_pip_deps//pyyaml",
+        "@com_google_absl_py//absl/testing:absltest",
+    ],
+)
+
+py_test(
     name = "test_tray",
     srcs = ["test_tray.py"],
     deps = [
