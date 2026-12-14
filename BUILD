@@ -182,8 +182,8 @@ intrinsic_solution(
             "//configs:lab_bb_01/orbbec_gemini.updates.pbtxt",
         ],
         ":is_lab_banana_scanned": [
-            "//configs:lab_bb_01/ur_module.limits.updates.pbtxt",
             "//configs:lab_bb_01/ur_module.attachments.updates.pbtxt",
+            "//configs:lab_bb_01/ur_module.limits.updates.pbtxt",
             "//configs:lab_bb_01/camera_mount.updates.pbtxt",
             "//configs:lab_bb_01_objects/waypoints.updates.pbtxt",
             "//configs:lab_bb_01_objects/banana_scanned.updates.pbtxt",
@@ -200,8 +200,8 @@ intrinsic_solution(
             "//configs:lab_bb_01/orbbec_gemini.updates.pbtxt",
         ],
         ":is_lab_pliers_scanned": [
-            "//configs:lab_bb_01/ur_module.limits.updates.pbtxt",
             "//configs:lab_bb_01/ur_module.attachments.updates.pbtxt",
+            "//configs:lab_bb_01/ur_module.limits.updates.pbtxt",
             "//configs:lab_bb_01/camera_mount.updates.pbtxt",
             "//configs:lab_bb_01_objects/waypoints.updates.pbtxt",
             "//configs:lab_bb_01_objects/pliers_scanned.updates.pbtxt",
