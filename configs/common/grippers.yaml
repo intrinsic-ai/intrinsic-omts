@@ -1,5 +1,5 @@
 # Parallel-jaw grippers for the antipodal_mesh grasp planner, selected with
-# `grasp.antipodal_mesh_gripper`.
+# `grasp.antipodal_mesh.gripper`.
 
 # Robotiq Hand-E at the original mounting position with 1 mm rubber per inner
 # pad (8 mm fingertip thickness), from the patched SDF colliders: the flat

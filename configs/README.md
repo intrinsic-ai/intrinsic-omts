@@ -21,8 +21,8 @@ and hardware/service configuration manifests (`.textproto`).
   mappings, vision estimator settings, scene frame names, and cycle forces/timeouts.
   The optional `grasp:` section selects the grasp planning backend
   (`cuboid_center`, the default when omitted, `moveit`, or
-  `antipodal_mesh`); its `moveit_*` and `antipodal_mesh_*` fields tune those
-  backends and are ignored otherwise.
+   `antipodal_mesh`); `grasp.moveit_*` and `grasp.antipodal_mesh.*` tune their
+   respective backends.
 * **`*.updates.pbtxt`**: `ObjectWorldUpdates` protos defining kinematic tree
   attachments (e.g. mounting `gripper` and `orbbec_camera` to `ur_module/flange`),
   robot base alignment, fixture poses, named scene frames (`view`,

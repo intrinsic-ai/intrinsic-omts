@@ -55,15 +55,17 @@ cycle standoff and no fallback offset, because mesh picks do not retract
 ```yaml
 grasp:
   planner: "antipodal_mesh"
-  antipodal_mesh_gripper: "robotiq_hande" # required
-  antipodal_mesh_pregrasp_distance_m: 0.1   # default
-  antipodal_mesh_max_approach_tilt_deg: 10.0 # default
-  antipodal_mesh_contact_edge_margin_m: 0.005 # default
+  antipodal_mesh:
+    gripper: "robotiq_hande" # required
+    pregrasp_distance_m: 0.1 # default
+    max_approach_tilt_deg: 10.0 # default
+    contact_edge_margin_m: 0.005 # default
+    collision_margin_m: 0.002 # default
 ```
 
 Or select it for one run with `--grasp_planner=antipodal_mesh`.
 
-`antipodal_mesh_gripper` names a gripper in
+`grasp.antipodal_mesh.gripper` names a gripper in
 [`configs/common/grippers.yaml`](../../configs/common/grippers.yaml); there is
 no default. To plan for another parallel-jaw gripper, add it there.
 

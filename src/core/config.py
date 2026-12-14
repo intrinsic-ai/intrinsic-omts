@@ -269,6 +269,56 @@ def load_gripper_jaws(name: str) -> JawGeometry:
 
 
 @dataclasses.dataclass(frozen=True)
+class AntipodalMeshConfig:
+  """Tunes the antipodal mesh grasp planner.
+
+  Attributes:
+      gripper: Gripper in `configs/common/grippers.yaml` that the planner
+        requires.
+      jaws: Its jaw geometry, set by `load_app_config`.
+      pregrasp_distance_m: Distance in meters between the planned grasp and
+        pre-grasp frames.
+      max_approach_tilt_deg: Largest angle, in degrees, between a contact
+        face's normal and the horizontal plane. It also absorbs tilt in the
+        estimated workpiece pose.
+      contact_edge_margin_m: Smallest height in meters between a contact and
+        the workpiece's top or bottom.
+      collision_margin_m: Clearance in meters required by the skill's
+        collision checks.
+  """
+
+  gripper: str | None = None
+  jaws: JawGeometry | None = None
+  pregrasp_distance_m: float = 0.1
+  max_approach_tilt_deg: float = 10.0
+  contact_edge_margin_m: float = 0.005
+  collision_margin_m: float = 0.002
+
+  def __post_init__(self) -> None:
+    if self.pregrasp_distance_m <= 0.0:
+      raise ValueError(
+        "grasp.antipodal_mesh.pregrasp_distance_m must be positive, got "
+        f"{self.pregrasp_distance_m}."
+      )
+    if not 0.0 <= self.max_approach_tilt_deg < 90.0:
+      raise ValueError(
+        "grasp.antipodal_mesh.max_approach_tilt_deg must be in [0, 90), got "
+        f"{self.max_approach_tilt_deg}."
+      )
+    if self.contact_edge_margin_m < 0.0:
+      raise ValueError(
+        "grasp.antipodal_mesh.contact_edge_margin_m must not be negative, got "
+        f"{self.contact_edge_margin_m}."
+      )
+    collision_margin_m = self.collision_margin_m
+    if not math.isfinite(collision_margin_m) or collision_margin_m < 0.0:
+      raise ValueError(
+        "grasp.antipodal_mesh.collision_margin_m must be finite and "
+        f"nonnegative, got {collision_margin_m}."
+      )
+
+
+@dataclasses.dataclass(frozen=True)
 class GraspConfig:
   """Selects and tunes the grasp planning backend used during the infeed pick.
 
@@ -279,18 +329,7 @@ class GraspConfig:
   Attributes:
       planner: Grasp planner backend (`'cuboid_center'`, `'moveit'`, or
         `'antipodal_mesh'`).
-      antipodal_mesh_gripper: Gripper in `configs/common/grippers.yaml` that
-        the `'antipodal_mesh'` planner requires.
-      antipodal_mesh_jaws: Its jaw geometry, set by `load_app_config`.
-      antipodal_mesh_pregrasp_distance_m: Distance in meters between the
-        planned grasp and pre-grasp frames.
-      antipodal_mesh_max_approach_tilt_deg: Largest angle, in degrees, between
-        a contact face's normal and the horizontal plane. It also absorbs tilt
-        in the estimated workpiece pose.
-      antipodal_mesh_contact_edge_margin_m: Smallest height in meters between
-        a contact and the workpiece's top or bottom.
-      antipodal_mesh_collision_margin_m: Clearance in meters required by the
-        skill's collision checks.
+      antipodal_mesh: Settings for the antipodal mesh backend.
       moveit_tool_frame_name: MoveIt robot model link used as the grasp TCP.
         This is an SRDF link name, not an Object World frame.
       moveit_group_name: MoveIt planning group for the arm.
@@ -315,12 +354,9 @@ class GraspConfig:
   moveit_retract_dist_m: float = 0.05
   moveit_timeout_ms: float = 15000.0
   moveit_settle_seconds: float = 0.3
-  antipodal_mesh_gripper: str | None = None
-  antipodal_mesh_jaws: JawGeometry | None = None
-  antipodal_mesh_pregrasp_distance_m: float = 0.1
-  antipodal_mesh_max_approach_tilt_deg: float = 10.0
-  antipodal_mesh_contact_edge_margin_m: float = 0.005
-  antipodal_mesh_collision_margin_m: float = 0.002
+  antipodal_mesh: AntipodalMeshConfig = dataclasses.field(
+    default_factory=AntipodalMeshConfig
+  )
 
   def __post_init__(self) -> None:
     valid = sorted(member.value for member in GraspPlannerType)
@@ -352,27 +388,6 @@ class GraspConfig:
       raise ValueError(
         f"moveit_settle_seconds must not be negative, got "
         f"{self.moveit_settle_seconds}."
-      )
-    if self.antipodal_mesh_pregrasp_distance_m <= 0.0:
-      raise ValueError(
-        f"antipodal_mesh_pregrasp_distance_m must be positive, got "
-        f"{self.antipodal_mesh_pregrasp_distance_m}."
-      )
-    if not 0.0 <= self.antipodal_mesh_max_approach_tilt_deg < 90.0:
-      raise ValueError(
-        f"antipodal_mesh_max_approach_tilt_deg must be in [0, 90), got "
-        f"{self.antipodal_mesh_max_approach_tilt_deg}."
-      )
-    if self.antipodal_mesh_contact_edge_margin_m < 0.0:
-      raise ValueError(
-        f"antipodal_mesh_contact_edge_margin_m must not be negative, got "
-        f"{self.antipodal_mesh_contact_edge_margin_m}."
-      )
-    collision_margin_m = self.antipodal_mesh_collision_margin_m
-    if not math.isfinite(collision_margin_m) or collision_margin_m < 0.0:
-      raise ValueError(
-        "antipodal_mesh_collision_margin_m must be finite and nonnegative, "
-        f"got {collision_margin_m}."
       )
 
   @property
@@ -522,12 +537,15 @@ def _construct_section(
         section_dict[joint_key] = tuple(
           float(x) for x in section_dict[joint_key]
         )
-  elif section_name == "grasp" and isinstance(
-    section_dict.get("moveit_surfaces"), list
-  ):
-    section_dict["moveit_surfaces"] = tuple(
-      int(x) for x in section_dict["moveit_surfaces"]
-    )
+  elif section_name == "grasp":
+    if "antipodal_mesh" in section_dict:
+      section_dict["antipodal_mesh"] = AntipodalMeshConfig(
+        **section_dict["antipodal_mesh"]
+      )
+    if isinstance(section_dict.get("moveit_surfaces"), list):
+      section_dict["moveit_surfaces"] = tuple(
+        int(x) for x in section_dict["moveit_surfaces"]
+      )
 
   return cls(**section_dict)
 
@@ -559,21 +577,42 @@ def load_app_config(path: str | pathlib.Path) -> AppConfig:
     if "machine" in raw_data and raw_data["machine"] is not None
     else None
   )
-  if "antipodal_mesh_jaws" in (raw_data.get("grasp") or {}):
-    raise ValueError(
-      f"Set grasp.antipodal_mesh_gripper in {file_path} instead of "
-      f"antipodal_mesh_jaws, which comes from {GRIPPER_CATALOG}."
-    )
+  grasp = raw_data.get("grasp") or {}
+  for key in (
+    "antipodal_mesh_gripper",
+    "antipodal_mesh_jaws",
+    "antipodal_mesh_pregrasp_distance_m",
+    "antipodal_mesh_max_approach_tilt_deg",
+    "antipodal_mesh_contact_edge_margin_m",
+    "antipodal_mesh_collision_margin_m",
+  ):
+    if key in grasp:
+      raise ValueError(
+        f"grasp.{key} in {file_path} moved to "
+        f"grasp.antipodal_mesh.{key.removeprefix('antipodal_mesh_')}."
+      )
+  if "antipodal_mesh" in grasp:
+    mesh = grasp["antipodal_mesh"]
+    if not isinstance(mesh, dict):
+      raise ValueError(
+        f"grasp.antipodal_mesh in {file_path} must be a mapping."
+      )
+    if "jaws" in mesh:
+      raise ValueError(
+        f"Set grasp.antipodal_mesh.gripper in {file_path} instead of "
+        f"grasp.antipodal_mesh.jaws, which comes from {GRIPPER_CATALOG}."
+      )
   grasp_config = (
     _construct_section(GraspConfig, raw_data, "grasp", file_path)
     if "grasp" in raw_data and raw_data["grasp"] is not None
     else GraspConfig()
   )
-  if grasp_config.antipodal_mesh_gripper:
+  mesh_config = grasp_config.antipodal_mesh
+  if mesh_config.gripper:
     grasp_config = dataclasses.replace(
       grasp_config,
-      antipodal_mesh_jaws=load_gripper_jaws(
-        grasp_config.antipodal_mesh_gripper
+      antipodal_mesh=dataclasses.replace(
+        mesh_config, jaws=load_gripper_jaws(mesh_config.gripper)
       ),
     )
 

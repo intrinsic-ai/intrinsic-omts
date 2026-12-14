@@ -27,7 +27,7 @@ from intrinsic.math.python import data_types
 from intrinsic.skills.python import skill_interface
 from intrinsic.world.proto import object_world_service_pb2
 
-from src.core.config import GraspConfig, JawGeometry
+from src.core.config import AntipodalMeshConfig, GraspConfig, JawGeometry
 from src.hardware.antipodal_mesh_grasp_planner import AntipodalMeshGraspPlanner
 from src.skills.antipodal_mesh_plan_grasp import (
   antipodal_mesh_plan_grasp,
@@ -392,8 +392,9 @@ class WorkpieceMeshTest(absltest.TestCase):
 def _mesh_config(jaws=_JAWS):
   return GraspConfig(
     planner="antipodal_mesh",
-    antipodal_mesh_gripper="robotiq_hande" if jaws else None,
-    antipodal_mesh_jaws=jaws,
+    antipodal_mesh=AntipodalMeshConfig(
+      gripper="robotiq_hande" if jaws else None, jaws=jaws
+    ),
   )
 
 
@@ -406,7 +407,7 @@ class AntipodalMeshGraspPlannerTest(absltest.TestCase):
       )
 
   def test_requires_a_gripper(self):
-    with self.assertRaisesRegex(ValueError, "antipodal_mesh_gripper"):
+    with self.assertRaisesRegex(ValueError, r"grasp\.antipodal_mesh\.gripper"):
       AntipodalMeshGraspPlanner(
         mock.MagicMock(),
         _mesh_config(jaws=None),
@@ -418,8 +419,12 @@ class AntipodalMeshGraspPlannerTest(absltest.TestCase):
   @mock.patch("src.hardware.antipodal_mesh_grasp_planner.bt.Task")
   def test_builds_the_skill_task_on_a_real_deployment(self, unused_task):
     solution = mock.MagicMock(is_simulated=False)
+    config = _mesh_config()
     config = dataclasses.replace(
-      _mesh_config(), antipodal_mesh_collision_margin_m=0.004
+      config,
+      antipodal_mesh=dataclasses.replace(
+        config.antipodal_mesh, collision_margin_m=0.004
+      ),
     )
     planner = AntipodalMeshGraspPlanner(
       solution, config, "ur_module", "gripper", "tool_frame"

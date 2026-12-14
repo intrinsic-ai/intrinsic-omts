@@ -35,6 +35,7 @@ from intrinsic.solutions.internal import skill_generation, skill_utils
 from intrinsic.world.proto import object_world_service_pb2
 from intrinsic.world.python import object_world_resources
 
+from src.behaviors import return_infeed
 from src.behaviors.load_machine import build_load_machine_subtree
 from src.behaviors.machine_tending_bt import build_machine_tending_behavior_tree
 from src.behaviors.machining import build_machining_handshake_subtree
@@ -579,12 +580,28 @@ class BehaviorsTest(absltest.TestCase):
     self,
   ):
     self.config = load_app_config("configs/lab_bb_01/app_config.yaml")
+    self.config = dataclasses.replace(
+      self.config,
+      grasp=dataclasses.replace(
+        self.config.grasp,
+        antipodal_mesh=dataclasses.replace(
+          self.config.grasp.antipodal_mesh, pregrasp_distance_m=0.17
+        ),
+      ),
+    )
     planner = _FakeGraspPlanner()
     planner.uses_contact_touchdown = False
-    with mock.patch(
-      "src.behaviors.return_infeed.create_seated_approach_tasks",
-      wraps=create_seated_approach_tasks,
-    ) as seating:
+    with (
+      mock.patch(
+        "src.behaviors.return_infeed.create_seated_approach_tasks",
+        wraps=create_seated_approach_tasks,
+      ) as seating,
+      mock.patch.object(
+        return_infeed,
+        "_python_script_task",
+        wraps=return_infeed._python_script_task,
+      ) as script_task,
+    ):
       tree = build_return_to_infeed_subtree(
         self.robot, self.gripper, self.config, grasp_planner=planner
       )
@@ -593,6 +610,9 @@ class BehaviorsTest(absltest.TestCase):
       "update_mesh_return_frames(context, params)",
       tree.children[1].proto.task.execute_code.python_code.function_body,
     )
+    mesh_return = script_task.call_args.args
+    self.assertEqual(mesh_return[1], "update_mesh_return_frames")
+    self.assertIn(("double", "pregrasp_distance_m", 0.17), mesh_return[2])
     args = seating.call_args.kwargs
     self.assertEqual(args["frame_name"], "grasp_return")
     self.assertAlmostEqual(args["touchdown"].standoff_m, 0.05)
