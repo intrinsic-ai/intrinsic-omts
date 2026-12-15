@@ -56,8 +56,11 @@ _WORKPIECES = (
   ),
 )
 
-# Top of the table in the lab_bb_01 scene.
-_TABLE_TOP_Z_M = 0.672
+# Visible top of the lab_bb_01 table (bluebird workcell; the Gazebo
+# collision box top is at 0.650).
+_TABLE_TOP_Z_M = 0.6514
+# Scanned parts start this far above the table and settle onto it.
+_SPAWN_DROP_M = 0.002
 
 
 def _scene_pose(scene_path, object_name):
@@ -97,7 +100,7 @@ class MeshWorkpiecesTest(absltest.TestCase):
             candidate.width_m, gripper.min_width_m, gripper.max_width_m
           )
 
-  def test_scanned_workpieces_rest_on_the_table(self):
+  def test_scanned_workpieces_start_just_above_the_table(self):
     scanned = [w for w in _WORKPIECES if w[0].endswith("_scanned")]
     self.assertNotEmpty(scanned)
     for workpiece, scene_path, mesh_path in scanned:
@@ -106,7 +109,9 @@ class MeshWorkpiecesTest(absltest.TestCase):
         np.testing.assert_array_equal(pose[:3, :3], np.eye(3))
         vertices, _ = mesh.read_glb(mesh_path)
         self.assertAlmostEqual(
-          float(pose[2, 3] + vertices[:, 2].min()), _TABLE_TOP_Z_M, places=6
+          float(pose[2, 3] + vertices[:, 2].min()),
+          _TABLE_TOP_Z_M + _SPAWN_DROP_M,
+          places=6,
         )
 
 
