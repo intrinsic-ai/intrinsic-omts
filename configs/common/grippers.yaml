@@ -1,14 +1,14 @@
 # Parallel-jaw grippers for the antipodal_mesh grasp planner, selected with
 # `grasp.antipodal_mesh_gripper`.
 
-# Robotiq Hand-E with rubber finger pads on lab_bb_01:
-# contact_depth_m = 0.034 accounts for physical finger overhang below tool_frame,
-# pad_width_m = 0.020 with pad_overhang_m = 0.005 checks pad support, and
-# finger_thickness_m = 0.015 keeps the open finger body clear of adjacent walls.
+# Robotiq Hand-E at the original finger position (50 mm bare stroke, 6 mm
+# aluminum tips) with 1 mm rubber per inner pad: 48 mm open gap, 8 mm total
+# finger thickness, 20 mm pad width (5 mm allowed overhang), contact depth
+# 34 mm below tool_frame.
 robotiq_hande:
-  min_width_m: 0.01
-  max_width_m: 0.06
+  min_width_m: 0.002
+  max_width_m: 0.048
   contact_depth_m: 0.034
   pad_width_m: 0.020
   pad_overhang_m: 0.005
-  finger_thickness_m: 0.015
+  finger_thickness_m: 0.008

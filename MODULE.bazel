@@ -11,64 +11,21 @@ module(name = "omts")
 #
 # When bumping INTRINSIC_CORE_COMMIT, update INTRINSIC_CORE_SHA256 with:
 #   curl -fsSL "https://github.com/intrinsic-ai/intrinsic-core/archive/<commit>.tar.gz" | sha256sum
-INTRINSIC_CORE_COMMIT = "6c58911d0d2f1094dbbc3708ef9c9cc4d923dc23"
+INTRINSIC_CORE_COMMIT = "c1ac72cc62b22d14a0e71ff141fff04c8e0f4b52"
 
 INTRINSIC_CORE_URL = "https://github.com/intrinsic-ai/intrinsic-core/archive/{commit}.tar.gz".format(
     commit = INTRINSIC_CORE_COMMIT,
 )
 
-INTRINSIC_CORE_SHA256 = "50ff38140fafe95bb9bf510975f9b87cf3f03885f667876189975c0aa22440ab"
+INTRINSIC_CORE_SHA256 = "7cb9e7f2f4163053645c82428543c7057c1b07f64b94f295a9e3f7996c6c7bea"
 
 bazel_dep(name = "intrinsic-core")
 git_override(
     module_name = "intrinsic-core",
     commit = INTRINSIC_CORE_COMMIT,
-    # TODO: Remove patch_cmds once INTRINSIC_CORE_COMMIT includes baked
-    # single-root transforms for robotiq_hande GLBs (ros2/rviz#1482).
-    patch_cmds = [
-        """python3 -c '
-import json, pathlib, struct
-for rel in (
-    "intrinsic_control/intrinsic/models/assets/standard_tooling/robotiq_hande/flat_al_finger_visual.glb",
-    "intrinsic_control/intrinsic/models/assets/standard_tooling/robotiq_hande/io_coupler_visual.glb",
-):
-    p = pathlib.Path(rel)
-    raw = p.read_bytes()
-    jlen = struct.unpack_from("<I", raw, 12)[0]
-    gltf = json.loads(raw[20:20 + jlen].decode("utf-8"))
-    scene = gltf["scenes"][gltf.get("scene", 0)]
-    if len(scene["nodes"]) != 1:
-        continue
-    rn = gltf["nodes"][scene["nodes"][0]]
-    if "translation" not in rn:
-        continue
-    tx, ty, tz = (float(c) for c in rn.pop("translation"))
-    blen = struct.unpack_from("<I", raw, 20 + jlen)[0]
-    buf = bytearray(raw[28 + jlen:28 + jlen + blen])
-    for acc_idx in sorted({pr["attributes"]["POSITION"] for pr in gltf["meshes"][rn["mesh"]]["primitives"]}):
-        acc = gltf["accessors"][acc_idx]
-        bv = gltf["bufferViews"][acc["bufferView"]]
-        stride = bv.get("byteStride", 12)
-        base = bv.get("byteOffset", 0) + acc.get("byteOffset", 0)
-        mins, maxs = [float("inf")] * 3, [float("-inf")] * 3
-        for i in range(acc["count"]):
-            off = base + i * stride
-            x, y, z = struct.unpack_from("<3f", buf, off)
-            struct.pack_into("<3f", buf, off, x + tx, y + ty, z + tz)
-            for k, v in enumerate(struct.unpack_from("<3f", buf, off)):
-                mins[k] = min(mins[k], v)
-                maxs[k] = max(maxs[k], v)
-        acc["min"], acc["max"] = mins, maxs
-    jb = json.dumps(gltf, separators=(",", ":")).encode("utf-8")
-    jb += b" " * ((4 - len(jb) % 4) % 4)
-    buf += b"\\x00" * ((4 - len(buf) % 4) % 4)
-    out = struct.pack("<4sII", b"glTF", 2, 28 + len(jb) + len(buf)) + struct.pack("<I4s", len(jb), b"JSON") + jb + struct.pack("<I4s", len(buf), b"BIN\\x00") + bytes(buf)
-    p.write_bytes(out)
-'""",
-    ],
     patch_strip = 1,
     patches = [
-        "//bazel/patches:robotiq_hande_finger_offset.patch",
+        "//bazel/patches:robotiq_hande_finger_colliders.patch",
     ],
     remote = "https://github.com/intrinsic-ai/intrinsic-core.git",
 )
@@ -102,7 +59,7 @@ bazel_dep(name = "pybind11_bazel", version = "3.0.3")
 bazel_dep(name = "rules_cc", version = "0.2.28")
 bazel_dep(name = "rules_cuda", version = "0.4.0")
 bazel_dep(name = "rules_oci", version = "2.3.5")
-bazel_dep(name = "rules_python", version = "2.5.1")
+bazel_dep(name = "rules_python", version = "2.5.2")
 # Bzlmod ignores `single_version_override` directives in non-root modules
 # (@intrinsic-core), so the overrides below are mirrored from
 # @intrinsic-core//MODULE.bazel until the upstream fixes land in the Bazel
