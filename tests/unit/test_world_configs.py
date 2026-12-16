@@ -20,6 +20,7 @@ because nothing in the build ever parsed the file. The application and
 which is a poor place to discover a syntax error.
 """
 
+import ast
 import glob
 import math
 import os
@@ -241,6 +242,66 @@ class WorldUpdateConfigsTest(absltest.TestCase):
             self.assertGreaterEqual(angle, lo, f"{cell} joint {idx} < min")
             self.assertLessEqual(angle, hi, f"{cell} joint {idx} > max")
 
+  def test_solution_applies_joint_positions_before_limits(self):
+    """ur_module.attachments.updates.pbtxt must precede ur_module.limits.updates.pbtxt.
+
+    ObjectWorld validates that the robot's current joint positions fall inside
+    any new `joint_application_limits`. Upstream UR assets initialize at a
+    default pose (J1 = -1.45 rad) outside lab_bb_01's [0, pi] branch limit, so
+    setting `joint_positions` first in `object_world_updates` is required.
+    """
+    with open("BUILD", encoding="utf-8") as f:
+      tree = ast.parse(f.read(), filename="BUILD")
+
+    checked_branches = 0
+    for node in ast.walk(tree):
+      if (
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "intrinsic_solution"
+      ):
+        for kw in node.keywords:
+          if kw.arg != "object_world_updates":
+            continue
+          self.assertIsInstance(kw.value, ast.Call)
+          assert isinstance(kw.value, ast.Call)
+          select_dict = kw.value.args[0]
+          self.assertIsInstance(select_dict, ast.Dict)
+          assert isinstance(select_dict, ast.Dict)
+          for key_node, val_node in zip(
+            select_dict.keys, select_dict.values, strict=True
+          ):
+            self.assertIsInstance(val_node, ast.List)
+            assert isinstance(val_node, ast.List)
+            entries = [
+              elt.value
+              for elt in val_node.elts
+              if isinstance(elt, ast.Constant) and isinstance(elt.value, str)
+            ]
+            att_idx = [
+              i
+              for i, e in enumerate(entries)
+              if e.endswith("ur_module.attachments.updates.pbtxt")
+            ]
+            lim_idx = [
+              i
+              for i, e in enumerate(entries)
+              if e.endswith("ur_module.limits.updates.pbtxt")
+            ]
+            self.assertLen(
+              att_idx, 1, f"Branch {ast.dump(key_node)}: {entries}"
+            )
+            self.assertLen(
+              lim_idx, 1, f"Branch {ast.dump(key_node)}: {entries}"
+            )
+            self.assertLess(
+              att_idx[0],
+              lim_idx[0],
+              f"Branch {ast.dump(key_node)} applies limits before joint_positions",
+            )
+            checked_branches += 1
+    self.assertGreaterEqual(checked_branches, 4)
+
   def test_align_robot_is_single_source_of_ur_module_base_transform(self):
     """Only align_robot.updates.pbtxt may update the enclosure -> ur_module base transform."""
     for cell in ("omts", "lab_bb_01"):
@@ -299,6 +360,72 @@ class WorldUpdateConfigsTest(absltest.TestCase):
       self.assertGreaterEqual(value, -2 * math.pi)
     for value in limits.max_position.values:
       self.assertLessEqual(value, 2 * math.pi)
+
+  def test_lab_bb_01_ur_module_application_limits(self):
+    """wrist_3_joint of the lab_bb_01 UR3e is limited to [-130 deg, +60 deg]."""
+    path = "configs/lab_bb_01/ur_module.limits.updates.pbtxt"
+    updates = _load_updates_proto(path)
+    self.assertIsNotNone(updates, f"{path} is missing from {os.getcwd()}.")
+    limit_updates = [
+      update.update_object_joints
+      for update in updates.updates
+      if update.HasField("update_object_joints")
+      and update.update_object_joints.HasField("joint_application_limits")
+    ]
+    self.assertLen(limit_updates, 1)
+    limits = limit_updates[0].joint_application_limits
+    self.assertLen(limits.min_position.values, 6)
+    self.assertLen(limits.max_position.values, 6)
+    self.assertAlmostEqual(
+      limits.min_position.values[5], math.radians(-130), places=6
+    )
+    self.assertAlmostEqual(
+      limits.max_position.values[5], math.radians(60), places=6
+    )
+    for lo, hi in zip(
+      limits.min_position.values, limits.max_position.values, strict=True
+    ):
+      self.assertLess(lo, hi)
+      self.assertGreaterEqual(lo, -2 * math.pi)
+      self.assertLessEqual(hi, 2 * math.pi)
+
+  def test_lab_bb_01_camera_mount_and_gripper_offset(self):
+    """lab_bb_01 models the 15 mm Orbbec ISO-50 mount between flange and gripper."""
+    attachments = _load_updates_proto(
+      "configs/lab_bb_01/ur_module.attachments.updates.pbtxt"
+    )
+    self.assertIsNotNone(attachments)
+    gripper_transforms = [
+      u.update_transform
+      for u in attachments.updates
+      if u.HasField("update_transform")
+      and u.update_transform.node_to_update.by_name.object.object_name
+      == "gripper"
+    ]
+    self.assertLen(gripper_transforms, 1)
+    pos = gripper_transforms[0].a_t_b.position
+    self.assertAlmostEqual(pos.x, 0.0, places=6)
+    self.assertAlmostEqual(pos.y, 0.0, places=6)
+    self.assertAlmostEqual(pos.z, 0.015, places=6)
+
+    mount_updates = _load_updates_proto(
+      "configs/lab_bb_01/camera_mount.updates.pbtxt"
+    )
+    self.assertIsNotNone(mount_updates)
+    mount_transforms = [
+      u.update_transform
+      for u in mount_updates.updates
+      if u.HasField("update_transform")
+      and u.update_transform.node_to_update.by_name.object.object_name
+      == "camera_mount"
+    ]
+    self.assertLen(mount_transforms, 1)
+    self.assertEqual(
+      mount_transforms[0].node_a.by_name.frame.object_name, "ur_module"
+    )
+    self.assertEqual(
+      mount_transforms[0].node_a.by_name.frame.frame_name, "flange"
+    )
 
   def test_app_config_frames_exist_in_cell_scene_updates(self):
     """Every static frame referenced by app_config.yaml must exist in scene.updates.pbtxt."""

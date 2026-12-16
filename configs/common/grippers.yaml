@@ -1,9 +1,11 @@
 # Parallel-jaw grippers for the antipodal_mesh grasp planner, selected with
 # `grasp.antipodal_mesh_gripper`.
 
-# Robotiq Hand-E with OMTS's finger offset patch, from the SDF colliders: the
-# fingertip spheres close from 60 to 10 mm, 22 mm below `tool_frame`.
+# Robotiq Hand-E at the original mounting position with 1 mm rubber per inner
+# pad (8 mm fingertip thickness), from the patched SDF colliders: the flat
+# fingertip pads close from 48 to 0 mm and span 6 to 29 mm below `tool_frame`
+# (default contact depth 22 mm below `tool_frame`).
 robotiq_hande:
-  min_width_m: 0.01
-  max_width_m: 0.06
+  min_width_m: 0.0
+  max_width_m: 0.048
   contact_depth_m: 0.022

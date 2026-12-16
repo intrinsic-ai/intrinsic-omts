@@ -4,6 +4,6 @@
 exports_files([
     "gloop.patch",
     "llvm_header_search_paths.patch",
-    "robotiq_hande_finger_offset.patch",
+    "robotiq_hande_finger_colliders.patch",
     "toybox_dynamic_link.patch",
 ])
