@@ -123,7 +123,7 @@ def _parse_box_aabb(collision_elem: ET.Element) -> _BoxAabb:
 
 
 class RobotiqHandeSdfTest(absltest.TestCase):
-  """Verifies OMTS's patched Robotiq Hand-E finger offsets and colliders."""
+  """Verifies OMTS's patched Robotiq Hand-E finger colliders and stroke limits."""
 
   def setUp(self) -> None:
     super().setUp()
@@ -132,6 +132,15 @@ class RobotiqHandeSdfTest(absltest.TestCase):
     self._links = {
       link.attrib["name"]: link for link in self._root.findall("model/link")
     }
+    self._joints = {
+      joint.attrib["name"]: joint for joint in self._root.findall("model/joint")
+    }
+
+  def _joint_limits(self, joint_name: str) -> tuple[float, float]:
+    joint = self._joints[joint_name]
+    lower = float(joint.findtext("axis/limit/lower", default="nan"))
+    upper = float(joint.findtext("axis/limit/upper", default="nan"))
+    return (lower, upper)
 
   def _finger_boxes(self, link_name: str) -> dict[str, _BoxAabb]:
     link = self._links[link_name]
@@ -145,17 +154,22 @@ class RobotiqHandeSdfTest(absltest.TestCase):
       for name in _EXPECTED_FINGER_BOX_NAMES
     }
 
-  def test_finger_link_offsets_preserved(self) -> None:
-    """OMTS applies a +-5 mm X link offset for 60 mm max jaw opening."""
+  def test_fingers_at_original_hande_position_and_stroke_limits(self) -> None:
+    """Fingers sit at the original Hand-E position with 0..24 mm stroke per jaw."""
     pose1 = _parse_pose(self._links["gripper_finger1"].find("pose"))
     pose2 = _parse_pose(self._links["gripper_finger2"].find("pose"))
-    self.assertAlmostEqual(pose1[0], 0.005, places=6)
-    self.assertAlmostEqual(pose2[0], -0.005, places=6)
+    self.assertEqual(pose1, (0.0, 0.0, 0.0, 0.0, 0.0, 0.0))
+    self.assertEqual(pose2, (0.0, 0.0, 0.0, 0.0, 0.0, 0.0))
+
+    for joint_name in ("finger1", "finger2"):
+      lower, upper = self._joint_limits(joint_name)
+      self.assertAlmostEqual(lower, 0.0, places=6)
+      self.assertAlmostEqual(upper, 0.024, places=6)
 
   def test_finger_colliders_match_flat_al_finger_cad_and_mirror_symmetry(
     self,
   ) -> None:
-    """Colliders span Z in [0.1115, 0.157] m with 21 mm Y pad and mirror symmetry."""
+    """Colliders span Z in [0.1115, 0.157] m with 8 mm padded tip and mirror symmetry."""
     boxes1 = self._finger_boxes("gripper_finger1")
     boxes2 = self._finger_boxes("gripper_finger2")
 
@@ -163,10 +177,11 @@ class RobotiqHandeSdfTest(absltest.TestCase):
     stem1 = boxes1["collision_finger_stem"]
     mount1 = boxes1["collision_finger_mount"]
 
-    # Matches flat_al_finger_visual.glb (Z_max = 0.157 m, inner face X = 0.025 m,
-    # pad width Y = 0.021 m) with zero Z-gaps down from collision_rack (0.1115 m).
-    self.assertAlmostEqual(tip1.x_min, 0.025, places=6)
-    self.assertAlmostEqual(tip1.x_max, 0.031, places=6)
+    # Matches flat_al_finger_visual.glb (Z_max = 0.157 m, pad width Y = 0.021 m)
+    # widened to 8 mm tip thickness (X in [0.024, 0.032] m, 48 mm open gap) to
+    # account for 1 mm rubber per inner pad, with zero Z-gaps down to 0.1115 m.
+    self.assertAlmostEqual(tip1.x_min, 0.024, places=6)
+    self.assertAlmostEqual(tip1.x_max, 0.032, places=6)
     self.assertAlmostEqual(tip1.y_max - tip1.y_min, 0.021, places=6)
     self.assertAlmostEqual(tip1.z_max, 0.157, places=6)
     self.assertAlmostEqual(tip1.z_min, stem1.z_max, places=6)
@@ -196,13 +211,17 @@ class RobotiqHandeSdfTest(absltest.TestCase):
       self.assertAlmostEqual(b2.z_max, b1.z_max, places=6)
 
   def test_no_finger_self_collision_across_full_stroke(self) -> None:
-    """No collider on finger1 overlaps any collider on finger2 at q in [0, 0.025]."""
+    """No collider on finger1 overlaps any collider on finger2 across joint limits."""
     boxes1 = self._finger_boxes("gripper_finger1")
     boxes2 = self._finger_boxes("gripper_finger2")
     offset1 = _parse_pose(self._links["gripper_finger1"].find("pose"))[0]
     offset2 = _parse_pose(self._links["gripper_finger2"].find("pose"))[0]
+    lower1, upper1 = self._joint_limits("finger1")
+    lower2, upper2 = self._joint_limits("finger2")
+    self.assertAlmostEqual(lower1, lower2, places=6)
+    self.assertAlmostEqual(upper1, upper2, places=6)
 
-    for q in (0.0, 0.0125, 0.025):
+    for q in (lower1, (lower1 + upper1) / 2.0, upper1):
       for b1 in boxes1.values():
         w1 = b1.translated_x(offset1 - q)
         for b2 in boxes2.values():
@@ -222,9 +241,10 @@ class RobotiqHandeSdfTest(absltest.TestCase):
     tip2 = self._finger_boxes("gripper_finger2")["collision_finger_tip"]
     offset1 = _parse_pose(self._links["gripper_finger1"].find("pose"))[0]
     offset2 = _parse_pose(self._links["gripper_finger2"].find("pose"))[0]
+    lower, upper = self._joint_limits("finger1")
 
-    max_width = (tip1.x_min + offset1) - (tip2.x_max + offset2)
-    min_width = (tip1.x_min + offset1 - 0.025) - (tip2.x_max + offset2 + 0.025)
+    max_width = (tip1.x_min + offset1 - lower) - (tip2.x_max + offset2 + lower)
+    min_width = (tip1.x_min + offset1 - upper) - (tip2.x_max + offset2 + upper)
     self.assertAlmostEqual(max_width, hande_cfg["max_width_m"], places=6)
     self.assertAlmostEqual(min_width, hande_cfg["min_width_m"], places=6)
 

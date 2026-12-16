@@ -4,7 +4,7 @@
 # you may not use this file except in compliance with the License.
 # You may obtain a copy of the License at
 #
-#     https://www.apache.org/licenses/LICENSE-2.0
+#     http://www.apache.org/licenses/LICENSE-2.0
 #
 # Unless required by applicable law or agreed to in writing, software
 # distributed under the License is distributed on an "AS IS" BASIS,
@@ -14,15 +14,7 @@
 
 --- a/intrinsic_control/intrinsic/models/assets/standard_tooling/robotiq_hande/robotiq_hande/robotiq_hande.sdf
 +++ b/intrinsic_control/intrinsic/models/assets/standard_tooling/robotiq_hande/robotiq_hande/robotiq_hande.sdf
-@@ -104,6 +104,7 @@
- 
-     <!-- Fingers and their prismatic joints -->
-     <link name="gripper_finger1">
-+      <pose>0.005 0 0 0 0 0</pose>
-       <inertial>
-         <mass>0.2</mass>
-         <!-- Approximately set assuming a box of uniform density of size 0.015 0.04 0.07 -->
-@@ -132,20 +133,29 @@
+@@ -132,20 +132,30 @@
            </mesh>
          </geometry>
        </visual>
@@ -40,13 +32,14 @@
 -        <geometry>
 -          <box>
 -            <size>0.005 0.02 0.02</size>
-+      <!-- Primitive box colliders matching flat_al_finger_visual.glb (Z in [0.1115, 0.157] m,
-+           inner gripping face at X = +0.025 m, full 21 mm Y pad width, contiguous with collision_rack). -->
++      <!-- Primitive box colliders matching flat_al_finger_visual.glb at the original Hand-E
++           position (Z in [0.1115, 0.157] m, full 21 mm Y pad width) with 8 mm tip thickness
++           (X in [0.024, 0.032] m, 48 mm open gap) to account for 1 mm rubber per inner pad. -->
 +      <collision name="collision_finger_tip">
 +        <pose>0.028 0 0.1455 0 0 0</pose>
 +        <geometry>
 +          <box>
-+            <size>0.006 0.021 0.023</size>
++            <size>0.008 0.021 0.023</size>
 +          </box>
 +        </geometry>
 +      </collision>
@@ -66,15 +59,7 @@
            </box>
          </geometry>
        </collision>
-@@ -160,6 +170,7 @@
-       </collision>
-     </link>
-     <link name="gripper_finger2">
-+      <pose>-0.005 0 0 0 0 0</pose>
-       <inertial>
-         <mass>0.2</mass>
-         <!-- Approximately set assuming a box of uniform density of size 0.015 0.04 0.07 -->
-@@ -188,20 +199,28 @@
+@@ -188,20 +198,28 @@
            </mesh>
          </geometry>
        </visual>
@@ -97,7 +82,7 @@
 +        <pose>-0.028 0 0.1455 0 0 0</pose>
 +        <geometry>
 +          <box>
-+            <size>0.006 0.021 0.023</size>
++            <size>0.008 0.021 0.023</size>
 +          </box>
 +        </geometry>
 +      </collision>
@@ -117,3 +102,21 @@
            </box>
          </geometry>
        </collision>
+@@ -223,7 +241,7 @@
+         <xyz>-1 0 0</xyz>
+         <limit>
+           <lower>0</lower>
+-          <upper>0.025</upper>
++          <upper>0.024</upper>
+         </limit>
+       </axis>
+     </joint>
+@@ -235,7 +253,7 @@
+         <xyz>1 0 0</xyz>
+         <limit>
+           <lower>0</lower>
+-          <upper>0.025</upper>
++          <upper>0.024</upper>
+         </limit>
+       </axis>
+     </joint>

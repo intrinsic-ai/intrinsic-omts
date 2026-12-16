@@ -204,7 +204,7 @@ limitations under the License.
       <axis>
         <xyz>-1.0 0.0 0.0</xyz>
         <limit>
-          <lower>0.0028</lower>
+          <lower>-0.0016</lower>
           <upper>0.014</upper>
           <effort>200.0</effort>
           <velocity>0.1</velocity>
@@ -218,7 +218,7 @@ limitations under the License.
       <axis>
         <xyz>1.0 0.0 0.0</xyz>
         <limit>
-          <lower>0.0028</lower>
+          <lower>-0.0016</lower>
           <upper>0.014</upper>
           <effort>200.0</effort>
           <velocity>0.1</velocity>
