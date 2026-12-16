@@ -20,6 +20,7 @@ because nothing in the build ever parsed the file. The application and
 which is a poor place to discover a syntax error.
 """
 
+import ast
 import glob
 import math
 import os
@@ -240,6 +241,66 @@ class WorldUpdateConfigsTest(absltest.TestCase):
           ):
             self.assertGreaterEqual(angle, lo, f"{cell} joint {idx} < min")
             self.assertLessEqual(angle, hi, f"{cell} joint {idx} > max")
+
+  def test_solution_applies_joint_positions_before_limits(self):
+    """ur_module.attachments.updates.pbtxt must precede ur_module.limits.updates.pbtxt.
+
+    ObjectWorld validates that the robot's current joint positions fall inside
+    any new `joint_application_limits`. Upstream UR assets initialize at a
+    default pose (J1 = -1.45 rad) outside lab_bb_01's [0, pi] branch limit, so
+    setting `joint_positions` first in `object_world_updates` is required.
+    """
+    with open("BUILD", encoding="utf-8") as f:
+      tree = ast.parse(f.read(), filename="BUILD")
+
+    checked_branches = 0
+    for node in ast.walk(tree):
+      if (
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "intrinsic_solution"
+      ):
+        for kw in node.keywords:
+          if kw.arg != "object_world_updates":
+            continue
+          self.assertIsInstance(kw.value, ast.Call)
+          assert isinstance(kw.value, ast.Call)
+          select_dict = kw.value.args[0]
+          self.assertIsInstance(select_dict, ast.Dict)
+          assert isinstance(select_dict, ast.Dict)
+          for key_node, val_node in zip(
+            select_dict.keys, select_dict.values, strict=True
+          ):
+            self.assertIsInstance(val_node, ast.List)
+            assert isinstance(val_node, ast.List)
+            entries = [
+              elt.value
+              for elt in val_node.elts
+              if isinstance(elt, ast.Constant) and isinstance(elt.value, str)
+            ]
+            att_idx = [
+              i
+              for i, e in enumerate(entries)
+              if e.endswith("ur_module.attachments.updates.pbtxt")
+            ]
+            lim_idx = [
+              i
+              for i, e in enumerate(entries)
+              if e.endswith("ur_module.limits.updates.pbtxt")
+            ]
+            self.assertLen(
+              att_idx, 1, f"Branch {ast.dump(key_node)}: {entries}"
+            )
+            self.assertLen(
+              lim_idx, 1, f"Branch {ast.dump(key_node)}: {entries}"
+            )
+            self.assertLess(
+              att_idx[0],
+              lim_idx[0],
+              f"Branch {ast.dump(key_node)} applies limits before joint_positions",
+            )
+            checked_branches += 1
+    self.assertGreaterEqual(checked_branches, 4)
 
   def test_align_robot_is_single_source_of_ur_module_base_transform(self):
     """Only align_robot.updates.pbtxt may update the enclosure -> ur_module base transform."""

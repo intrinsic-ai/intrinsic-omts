@@ -151,8 +151,8 @@ intrinsic_solution(
     }),
     object_world_updates = select({
         ":is_lab_banana": [
-            "//configs:lab_bb_01/ur_module.limits.updates.pbtxt",
             "//configs:lab_bb_01/ur_module.attachments.updates.pbtxt",
+            "//configs:lab_bb_01/ur_module.limits.updates.pbtxt",
             "//configs:lab_bb_01/camera_mount.updates.pbtxt",
             "//configs:lab_bb_01_objects/waypoints.updates.pbtxt",
             "//configs:lab_bb_01_objects/banana.updates.pbtxt",
@@ -160,8 +160,8 @@ intrinsic_solution(
             "//configs:lab_bb_01/orbbec_gemini.updates.pbtxt",
         ],
         ":is_lab_bracket": [
-            "//configs:lab_bb_01/ur_module.limits.updates.pbtxt",
             "//configs:lab_bb_01/ur_module.attachments.updates.pbtxt",
+            "//configs:lab_bb_01/ur_module.limits.updates.pbtxt",
             "//configs:lab_bb_01/camera_mount.updates.pbtxt",
             "//configs:lab_bb_01_objects/waypoints.updates.pbtxt",
             "//configs:lab_bb_01_objects/bracket.updates.pbtxt",
@@ -169,16 +169,16 @@ intrinsic_solution(
             "//configs:lab_bb_01/orbbec_gemini.updates.pbtxt",
         ],
         ":is_lab_bb_01": [
-            "//configs:lab_bb_01/ur_module.limits.updates.pbtxt",
             "//configs:lab_bb_01/ur_module.attachments.updates.pbtxt",
+            "//configs:lab_bb_01/ur_module.limits.updates.pbtxt",
             "//configs:lab_bb_01/camera_mount.updates.pbtxt",
             "//configs:lab_bb_01/scene.updates.pbtxt",
             "//configs:lab_bb_01/align_robot.updates.pbtxt",
             "//configs:lab_bb_01/orbbec_gemini.updates.pbtxt",
         ],
         "//conditions:default": [
-            "//configs:omts/ur_module.limits.updates.pbtxt",
             "//configs:omts/ur_module.attachments.updates.pbtxt",
+            "//configs:omts/ur_module.limits.updates.pbtxt",
             "//configs:omts/scene.updates.pbtxt",
             "//configs:omts/align_robot.updates.pbtxt",
             "//configs:omts/cnc_enclosure.updates.pbtxt",

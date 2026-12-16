@@ -293,6 +293,7 @@ py_test(
     srcs = ["test_world_configs.py"],
     data = [
         ":pinch_gripper_service_asset_info",
+        "//:BUILD",
         "//configs:all_configs",
     ],
     deps = [
