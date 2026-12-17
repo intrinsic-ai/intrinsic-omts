@@ -1,0 +1,49 @@
+Panels: []
+Visualization Manager:
+  Class: ""
+  Displays:
+    - Class: rviz_default_plugins/Grid
+      Name: Grid
+      Enabled: true
+      Cell Size: 0.5
+      Plane Cell Count: 12
+      Color: 110; 110; 110
+      Alpha: 0.4
+    - Class: rviz_default_plugins/MarkerArray
+      Name: Workcell
+      Enabled: true
+      Namespaces: {}
+      Topic:
+        Value: /workcell_markers_local
+        Depth: 100
+        Durability Policy: Transient Local
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+  Enabled: true
+  Global Options:
+    Background Color: 238; 238; 238
+    Fixed Frame: root
+    Frame Rate: 30
+  Name: root
+  Tools:
+    - Class: rviz_default_plugins/MoveCamera
+  Views:
+    Current:
+      Class: rviz_default_plugins/Orbit
+      Name: Current View
+      Distance: 2.15
+      Focal Point:
+        X: 0
+        Y: -0.1
+        Z: 1.3
+      Pitch: 0.6
+      Yaw: 4.778
+      Near Clip Distance: 0.01
+      Target Frame: <Fixed Frame>
+Window Geometry:
+  Height: 800
+  Width: 1280
+  X: 0
+  Y: 0
+  Hide Left Dock: true
+  Hide Right Dock: true

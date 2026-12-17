@@ -22,9 +22,11 @@ from intrinsic.solutions import deployments
 from src.behaviors.machine_tending_bt import build_machine_tending_behavior_tree
 from src.core.config import AppConfig, load_app_config, with_workpiece
 from src.core.infeed import (
+  GridInfeedStrategy,
   InfeedMode,
   PerceptionInfeedStrategy,
 )
+from src.core.tray import Tray
 from src.core.types import GraspPlannerType, SimulationMode
 from src.hardware.grasp_planners import create_grasp_planner
 from src.hardware.gripper import DioGripper, GripperInterface, RobotiqGripper
@@ -126,15 +128,24 @@ def run_machine_tending_pipeline(
   )
 
   infeed_mode = InfeedMode(config.vision.infeed_mode)
-  if infeed_mode != InfeedMode.PERCEPTION:
-    raise ValueError(
-      f"Unsupported infeed_mode '{config.vision.infeed_mode}'. Only "
-      f"'{InfeedMode.PERCEPTION.value}' is currently supported."
+  if infeed_mode == InfeedMode.PERCEPTION:
+    infeed_strategy = PerceptionInfeedStrategy(
+      config=config.vision,
+      view_frame_name=config.frames.view_frame,
     )
-  infeed_strategy = PerceptionInfeedStrategy(
-    config=config.vision,
-    view_frame_name=config.frames.view_frame,
-  )
+  else:
+    # Blind grid pick: the part sits at the static pre-grasp/grasp frames of
+    # the scene, so a single-slot tray at the pre-grasp frame describes it.
+    tray = Tray(
+      name="infeed",
+      rows=1,
+      cols=1,
+      pitch_x=0.0,
+      pitch_y=0.0,
+      origin_frame=config.frames.pregrasp_frame,
+    )
+    tray.populate_all_slots(config.cycle.workpiece_id)
+    infeed_strategy = GridInfeedStrategy(tray=tray)
 
   planner_type = (
     grasp_planner_override

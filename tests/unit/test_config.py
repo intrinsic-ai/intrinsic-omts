@@ -33,6 +33,7 @@ from src.core.config import (
   load_gripper_jaws,
   with_workpiece,
 )
+from src.core.infeed import GridInfeedStrategy
 from src.core.types import GraspPlannerType, SimulationMode
 from src.hardware.grasp_planners import create_grasp_planner
 from src.hardware.grasping import GraspPlannerInterface
@@ -300,15 +301,37 @@ gripper:
       mock_tree, simulation_mode=None
     )
 
-    # Unsupported infeed_mode raises ValueError
+    # Grid infeed_mode builds the tree with a single-slot grid strategy
     grid_cfg = dataclasses.replace(
       lab_cfg,
       vision=dataclasses.replace(lab_cfg.vision, infeed_mode="grid"),
+      cycle=dataclasses.replace(lab_cfg.cycle, workpiece_id="banana"),
     )
-    with self.assertRaisesRegex(ValueError, "Unsupported infeed_mode 'grid'"):
+    mock_solution.executive.run.reset_mock()
+    omts_main.run_machine_tending_pipeline(
+      solution_address="localhost:17080",
+      config=grid_cfg,
+    )
+    grid_strategy = mock_build_bt.call_args.kwargs["infeed_strategy"]
+    self.assertIsInstance(grid_strategy, GridInfeedStrategy)
+    self.assertEqual((grid_strategy.tray.rows, grid_strategy.tray.cols), (1, 1))
+    self.assertEqual(
+      grid_strategy.tray.origin_frame, lab_cfg.frames.pregrasp_frame
+    )
+    self.assertEqual(grid_strategy.get_target_part().cad_model_name, "banana")
+    mock_solution.executive.run.assert_called_once_with(
+      mock_tree, simulation_mode=None
+    )
+
+    # Unknown infeed_mode raises ValueError
+    unknown_cfg = dataclasses.replace(
+      lab_cfg,
+      vision=dataclasses.replace(lab_cfg.vision, infeed_mode="conveyor"),
+    )
+    with self.assertRaises(ValueError):
       omts_main.run_machine_tending_pipeline(
         solution_address="localhost:17080",
-        config=grid_cfg,
+        config=unknown_cfg,
       )
 
     # Extra CLI positional argument raises UsageError

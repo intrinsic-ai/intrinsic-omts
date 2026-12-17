@@ -255,6 +255,81 @@ class OrbbecVision(VisionInterface):
   ) -> bt.Task:
     """Builds the bt.PythonScript task for dynamic frame calculation and world updates."""
     first_est = estimate_action.result.estimates[0].root_t_target
+    return self._frame_calc_task(
+      position=(first_est.position.x, first_est.position.y, first_est.position.z),
+      orientation=(
+        first_est.orientation.x,
+        first_est.orientation.y,
+        first_est.orientation.z,
+        first_est.orientation.w,
+      ),
+      camera_name=self._camera_name,
+      target_scene_object_id=self._scene_object_id,
+      approach_offset_z=approach_offset_z,
+      parent_object=parent_object,
+      pregrasp_frame_name=pregrasp_frame_name,
+      grasp_frame_name=grasp_frame_name,
+      tool_object_name=tool_object_name,
+      tool_frame_name=tool_frame_name,
+      publish_grasp_frames=publish_grasp_frames,
+      task_name=(
+        "3. Calculate & Update Dynamic Grasp & Pre-Grasp Frames"
+        if publish_grasp_frames
+        else "3. Update Detected Workpiece Pose"
+      ),
+    )
+
+  def build_frame_update_task_from_world(
+    self,
+    workpiece_object_name: str,
+    approach_offset_z: float,
+    parent_object: str,
+    pregrasp_frame_name: str,
+    grasp_frame_name: str,
+    tool_object_name: str,
+    tool_frame_name: str,
+  ) -> bt.Task:
+    """Grasp frames from the workpiece's pose in the belief world (blind grid pick).
+
+    The pose is read when the tree is built; the same frame calculation as
+    the perception path then runs in the executive with that pose.
+    """
+    world = self._solution.world
+    root_t_part = world.get_transform(
+      world.root, world.get_object(workpiece_object_name)
+    )
+    q = root_t_part.quaternion
+    return self._frame_calc_task(
+      position=tuple(float(v) for v in root_t_part.translation),
+      orientation=(float(q.x), float(q.y), float(q.z), float(q.w)),
+      camera_name="",
+      target_scene_object_id="",
+      approach_offset_z=approach_offset_z,
+      parent_object=parent_object,
+      pregrasp_frame_name=pregrasp_frame_name,
+      grasp_frame_name=grasp_frame_name,
+      tool_object_name=tool_object_name,
+      tool_frame_name=tool_frame_name,
+      publish_grasp_frames=True,
+      task_name="Calculate Grasp & Pre-Grasp Frames from Known Part Pose",
+    )
+
+  def _frame_calc_task(
+    self,
+    position,
+    orientation,
+    camera_name: str,
+    target_scene_object_id: str,
+    approach_offset_z: float,
+    parent_object: str,
+    pregrasp_frame_name: str,
+    grasp_frame_name: str,
+    tool_object_name: str,
+    tool_frame_name: str,
+    publish_grasp_frames: bool,
+    task_name: str,
+  ) -> bt.Task:
+    """The frame calculation PythonScript; pose components may be blackboard values."""
     if hasattr(self._solution, "proto_builder") and not isinstance(
       self._solution.proto_builder, mock.MagicMock
     ):
@@ -265,43 +340,43 @@ class OrbbecVision(VisionInterface):
               type="float",
               name="pos_x",
               number=1,
-              arg=first_est.position.x,
+              arg=position[0],
             ),
             pb.FieldSpec(
               type="float",
               name="pos_y",
               number=2,
-              arg=first_est.position.y,
+              arg=position[1],
             ),
             pb.FieldSpec(
               type="float",
               name="pos_z",
               number=3,
-              arg=first_est.position.z,
+              arg=position[2],
             ),
             pb.FieldSpec(
               type="float",
               name="ori_x",
               number=4,
-              arg=first_est.orientation.x,
+              arg=orientation[0],
             ),
             pb.FieldSpec(
               type="float",
               name="ori_y",
               number=5,
-              arg=first_est.orientation.y,
+              arg=orientation[1],
             ),
             pb.FieldSpec(
               type="float",
               name="ori_z",
               number=6,
-              arg=first_est.orientation.z,
+              arg=orientation[2],
             ),
             pb.FieldSpec(
               type="float",
               name="ori_w",
               number=7,
-              arg=first_est.orientation.w,
+              arg=orientation[3],
             ),
             pb.FieldSpec(
               type="float",
@@ -331,13 +406,13 @@ class OrbbecVision(VisionInterface):
               type="string",
               name="camera_name",
               number=12,
-              arg=self._camera_name,
+              arg=camera_name,
             ),
             pb.FieldSpec(
               type="string",
               name="target_scene_object_id",
               number=13,
-              arg=self._scene_object_id,
+              arg=target_scene_object_id,
             ),
             pb.FieldSpec(
               type="float",
@@ -378,10 +453,5 @@ class OrbbecVision(VisionInterface):
     calc_script = bt.PythonScript(
       signature_with_args=signature,
       function_body=load_python_script(calculate_and_update_dynamic_frames),
-    )
-    task_name = (
-      "3. Calculate & Update Dynamic Grasp & Pre-Grasp Frames"
-      if publish_grasp_frames
-      else "3. Update Detected Workpiece Pose"
     )
     return bt.Task(action=calc_script, name=task_name)

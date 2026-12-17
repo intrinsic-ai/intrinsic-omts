@@ -3,3 +3,4 @@ bazel-*
 venv*
 MODULE.bazel.lock
 logs/
+__pycache__/

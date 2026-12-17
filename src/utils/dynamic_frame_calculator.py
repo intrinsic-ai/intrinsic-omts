@@ -54,8 +54,12 @@ def calculate_and_update_dynamic_frames(context: Any, params: Any) -> None:
     root_t_target = detected_pose
   else:
     # Resolve camera sensor transform in parent object (root)
-    camera_obj = getattr(world, params.camera_name, None)
-    if camera_obj is None:
+    # An empty camera name means the pose is already expressed in the parent
+    # frame (blind grid pick, where the part pose comes from the world itself).
+    camera_obj = (
+      getattr(world, params.camera_name, None) if params.camera_name else None
+    )
+    if params.camera_name and camera_obj is None:
       raise ValueError(
         f"Camera object '{params.camera_name}' not found in world."
       )

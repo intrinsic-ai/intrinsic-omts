@@ -95,6 +95,14 @@ common --host_per_file_copt=+external/.*@-Wno-everything
 build --@intrinsic-core//intrinsic_perception/intrinsic/perception/service/nvidia_pose_estimator:build_full_image=True
 build --@intrinsic-core//intrinsic_perception/intrinsic/perception/service/nvidia_pose_estimator:download_weights=True
 
+# GPU vendor. Without a config the GPU services are built for NVIDIA GPUs (CUDA
+# and TensorRT). `--config=amd` builds them for AMD GPUs (HIP and MIGraphX).
+# The flag it sets exists only in the AMD_acceleration branch of Intrinsic
+# Core, so pass `--override_module=intrinsic-core=<checkout of that branch>` and
+# `--override_module=intrinsic_apis=<same checkout>/intrinsic_apis` together
+# with it (MODULE.bazel pins `intrinsic_apis` separately).
+common:amd --@intrinsic-core//bazel:gpu_backend=hip
+
 # Hardware setup configurations
 common --flag_alias=setup=//:setup
 common:omts --//:setup=omts

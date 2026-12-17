@@ -19,6 +19,12 @@ The Open Machine Tending Solution (OMTS) is an open-source reference application
 
 See the [Getting Started guide](https://github.com/intrinsic-ai/intrinsic-core/tree/main/developer_resources/learn/tutorials/getting_started.md) for full installation and setup instructions.
 
+To build, deploy, run, and record a cycle of this solution, follow
+[§4 Build and run instructions](#4-build-and-run-instructions) in order: §4.0
+(cluster), §4.1 (build the model assets), §4.2 (deploy in simulation), §4.3
+(install the model assets), §4.4 (pose estimator), §4.5 (run) and §4.6 (record a
+video).
+
 ---
 
 ## High level OMTS architecture
@@ -114,8 +120,10 @@ OMTS adheres to clean separation of concerns:
 #### Hardware requirements
 
 - **CPU**: x86-64 architecture (ARM architectures are currently unsupported).
-- **GPU**: Integrated graphics minimum (dedicated NVIDIA RTX 3060/4060+ strongly
-  recommended for ML/vision workloads).
+- **GPU**: Integrated graphics minimum. For ML/vision workloads use an NVIDIA
+  GPU (dedicated RTX 3060/4060+ strongly recommended) or an AMD GPU (so far
+  run only on the integrated Radeon 8060S of a Ryzen AI Max+ PRO 395); see
+  [GPU vendor](#gpu-vendor-nvidia-or-amd).
 - **RAM**: 32 GiB DDR4/DDR5 minimum (64 GiB recommended). Note: Build times may
   be impacted if attempting to compile changes at minimum specs while having a
   solution actively running.
@@ -148,6 +156,116 @@ from GitHub Releases (configured in [`MODULE.bazel`](MODULE.bazel)):
 
 ### 4. Build and run instructions
 
+#### GPU vendor: NVIDIA or AMD
+
+The GPU work of the solution, pose estimation and the simulator's camera
+rendering, is done by services of Intrinsic Core that are built for one GPU
+vendor. The steps below are the same for both vendors. Without further flags
+they build for an NVIDIA GPU (CUDA and TensorRT). For an AMD GPU (HIP and
+MIGraphX, AMD's counterparts of CUDA and TensorRT), add three flags to every
+`bazel fetch`, `bazel build` and `bazel run` command of this section, before
+the `--` where there is one:
+
+```bash
+--config=amd \
+--override_module=intrinsic-core="${HOME}/GitHub/intrinsic-core" \
+--override_module=intrinsic_apis="${HOME}/GitHub/intrinsic-core/intrinsic_apis"
+```
+
+For example, the deployment in simulation of §4.2 becomes:
+
+```bash
+bazel run //:omts_solution -c opt \
+  --config=amd \
+  --override_module=intrinsic-core="${HOME}/GitHub/intrinsic-core" \
+  --override_module=intrinsic_apis="${HOME}/GitHub/intrinsic-core/intrinsic_apis" -- \
+  --address=localhost:17080 \
+  --operation_mode=sim
+```
+
+- `--config=amd` is defined in [`.bazelrc`](.bazelrc) and sets Intrinsic Core's
+  build flag `gpu_backend` to `hip`. The same targets then yield the AMD
+  variants of the pose estimator and the simulator, which request the GPU as
+  `amd.com/gpu` instead of `nvidia.com/gpu`.
+- `--override_module=intrinsic-core=` is needed because that flag exists only
+  in the `AMD_acceleration` branch of Intrinsic Core, not in the commit pinned
+  in [`MODULE.bazel`](MODULE.bazel). Point it at a checkout of that branch with
+  Git LFS pulled. The override also bypasses the patch that `MODULE.bazel`
+  applies to the pinned commit
+  ([`robotiq_hande_finger_colliders.patch`](bazel/patches/robotiq_hande_finger_colliders.patch));
+  that branch contains the same change, so both builds use the same gripper
+  model.
+- `--override_module=intrinsic_apis=` points at the `intrinsic_apis` directory of
+  the same checkout. `MODULE.bazel` pins that module separately, and a
+  different version than the checkout makes proto targets such as
+  `geometry_service_py_pb2` missing at analysis.
+- The AMD build needs ROCm 10.2 (AMD's GPU software) on the build machine and,
+  on the cluster, a Kubernetes device plugin that offers the GPU as
+  `amd.com/gpu`.
+
+[`amd_port_report.md`](amd_port_report.md) says what was run on an AMD GPU and
+what was not, and names the script that brings up the whole cluster on an AMD
+workstation.
+
+#### 4.0. Bring up the cluster (before every other step)
+
+Every command in §4.1 to §4.6 talks to the cluster gateway at
+`localhost:17080`. Check it first:
+
+```bash
+systemctl is-active k3s            # must print "active"
+kubectl get nodes                  # the node must be "Ready"
+curl -s -m 5 localhost:17080/healthz; echo "curl exit: $?"   # exit 0 when the gateway answers
+inctl asset list --address=localhost:17080
+```
+
+With `k3s` stopped, `curl` exits with 7 (connection refused) and `kubectl`
+reports `connection refused` on `127.0.0.1:6443`. Start `k3s` (needs root):
+
+```bash
+sudo systemctl start k3s
+```
+
+The user that runs the commands must be in the group `containerd` (the scripts
+use `sg containerd`), and `~/.kube/config` must point at the cluster. Then
+deploy Intrinsic Core itself, using the Getting Started guide linked under
+[Installation and setup](#installation-and-setup).
+
+**AMD GPU workstation, one command.** The script
+`intrinsic_runtime/amd/recover_and_install.sh` of the `AMD_acceleration` branch
+of Intrinsic Core does the whole bring-up in four steps: Intrinsic Core, the
+OMTS solution in simulation built for the AMD GPU (§4.2), the three model
+`DataAssets` (§4.1 and §4.3), and the pose estimator instance with the
+workpiece estimator registration (§4.4). It is also the way back after the kubelet
+evicted the pods. Run it as the user that owns the checkouts, with `k3s`
+active:
+
+```bash
+~/GitHub/intrinsic-core/intrinsic_runtime/amd/recover_and_install.sh
+```
+
+Its requirements, all checked by the script or by its first lines:
+
+- `k3s` is active and has no disk pressure (the script waits for that).
+- At least 45 GB free on the disk that holds Bazel's output directory
+  (`readlink -f bazel-bin`); the script stops otherwise.
+- Passwordless `sudo` (the script runs `sudo systemd-run ... containerd_lease_gc.sh`
+  after each step), or set `ROOT_RUN` to another command prefix that runs a
+  script as root. The one-time script `k3s_disk_thresholds.sh` in the same
+  directory must have been run as root once.
+- The checkouts `~/GitHub/intrinsic-core` (branch `AMD_acceleration`, Git LFS
+  pulled) and `~/GitHub/intrinsic-omts`, an unpacked `intrinsic-base` release
+  binary (`CORE_DEPLOYER`), and the exported SAM 3 ONNX files
+  (`SAM3_MODELS_DIR`, see §4.1 step 1). The defaults of these paths are listed
+  in the header of the script.
+
+On success the script ends with the line `DONE`; the pose estimator then
+compiles its models, which you can follow with
+`kubectl logs -n app-resources rs-nvidia-pose-estimator-service-0`. The step
+logs are in `${LOG_DIR}` (default `/mnt/models/opt`), the overall log is
+`recover.log` there. Once it is done, go to §4.5 or §4.6. On an NVIDIA GPU, or
+for a manual bring-up, follow §4.1 to §4.4 in order.
+
 #### 4.1. Build NVIDIA Pose Estimator model `DataAssets` (one-time build)
 
 The three perception model `DataAssets` (`foundationpose_models`,
@@ -155,7 +273,9 @@ The three perception model `DataAssets` (`foundationpose_models`,
 `@intrinsic-core` and are not built by `//:omts_solution`. Build the bundles
 once on the host before installing them onto the deployed cluster (see the
 [`nvidia_pose_estimator` README in `intrinsic-core`](https://github.com/intrinsic-ai/intrinsic-core/blob/main/intrinsic_perception/intrinsic/perception/service/nvidia_pose_estimator/README.md)
-for architecture, TensorRT engine caching, and licensing details):
+for architecture, TensorRT engine caching (NVIDIA build), and licensing
+details). The assets hold the models' ONNX weights and are the same for both
+GPU vendors; the service keeps its name on an AMD GPU:
 
 ```bash
 # 1. Accept the Meta SAM License on https://huggingface.co/facebook/sam3,
@@ -179,7 +299,9 @@ Build and launch the ICON controller, hardware modules, perception services, and
 simulator. By default, `//:omts_solution` deploys in `real` mode
 (`default_operation_mode = "real"` in [`BUILD`](BUILD)). Pass
 `--operation_mode=sim` after `--` to run in simulation (Gazebo physics and
-simulated 3D camera renders):
+simulated 3D camera renders). This step builds the GPU services, so on an AMD
+GPU it must carry the three flags of
+[GPU vendor](#gpu-vendor-nvidia-or-amd):
 
 ```bash
 # Deploy default OMTS cell (UR5e + CNC enclosure + Schunk vise) in simulation:
@@ -226,6 +348,15 @@ inctl asset install --address=localhost:17080 \
 # Recreate the service instance so it binds the newly installed model assets:
 inctl service delete --address=localhost:17080 nvidia_pose_estimator_service || true
 inctl service add --address=localhost:17080 ai.intrinsic.nvidia_pose_estimator_service
+```
+
+Right after a deployment the cluster may still replace the pod once more, so the
+pod can disappear for a few seconds (`NotFound`). Wait until the new pod answers,
+before going to §4.4:
+
+```bash
+until kubectl logs -n app-resources rs-nvidia-pose-estimator-service-0 2>/dev/null \
+    | grep -q "Server listening"; do sleep 10; done; echo "pose estimator is listening"
 ```
 
 #### 4.4. Register and verify workpiece pose estimator (required before running `omts_app`)
@@ -299,6 +430,60 @@ the `grasp.planner` field in `app_config.yaml` for a single run; set that field
 instead to make the choice permanent for a cell. The `grasp.moveit_*` config
 fields (planning group, candidate surfaces, retract distance, timeout) only
 apply to the `moveit` backend.
+
+#### 4.6. Record a cycle to a video (simulation)
+
+With the solution deployed in simulation, record one cycle to an MP4 on a
+machine without a display (RViz, the ROS visualizer, renders on a virtual
+display and ffmpeg grabs it):
+
+```bash
+# One cycle with the pick from the grid, without the camera (the default):
+tools/viz/record_cycle.sh /tmp/omts_cycle.mp4
+
+# One vision-guided cycle (output file, number of cycles, configuration):
+tools/viz/record_cycle.sh /tmp/omts_vision_cycle.mp4 1 configs/omts/app_config.yaml
+```
+
+By default it runs [`configs/omts/app_config_grid.yaml`](configs/omts/app_config_grid.yaml)
+(pick without the camera); the second command passes
+`configs/omts/app_config.yaml` as the third argument, after the number of
+cycles, for the vision-guided cycle. The script
+builds with `--override_module=intrinsic-core=${CORE_OVERRIDE}` and
+`--override_module=intrinsic_apis=${CORE_OVERRIDE}/intrinsic_apis` (default
+`~/GitHub/intrinsic-core`); set `CORE_OVERRIDE=` to use the pinned Intrinsic
+Core. Setup and the time-lapse option are in
+[`tools/viz/README.md`](tools/viz/README.md).
+
+Before the first recording, check these (the script does not):
+
+```bash
+systemctl is-active k3s && kubectl get pods -n app-resources   # §4.0: cluster up, solution deployed with --operation_mode=sim
+ls /opt/ros/jazzy/setup.bash                       # ROS 2 Jazzy with ros-jazzy-rviz2 and ros-jazzy-rmw-zenoh-cpp
+which Xvfb ffmpeg kubectl                          # xvfb and ffmpeg packages
+ls "${RRI_PREFIX:-/mnt/models/opt/viz/ws/install}/lib" # resource_retriever_interfaces built for Jazzy
+```
+
+- The cluster must run the solution in simulation (§4.2, or §4.0 on an AMD
+  GPU) and, for the vision-guided cycle, the pose estimator must be registered
+  (§4.4) and its pod running (`kubectl get pod -n app-resources rs-nvidia-pose-estimator-service-0`).
+- `RRI_PREFIX` is the install prefix of the package
+  `resource_retriever_interfaces` built for ROS 2 Jazzy (a plain CMake build of
+  that package, see [`tools/viz/README.md`](tools/viz/README.md)); the default
+  `/mnt/models/opt/viz/ws/install` fits the development machine.
+- `RUNS_DIR` (default `/mnt/models/opt/runs`) receives the log of each cycle
+  (`app.log`, `summary.md`); `OMTS_VIZ_WORK` (default `/tmp/omts_viz`) holds the
+  recorder's temporary files. `CORE_OVERRIDE` is described above.
+- The script restarts the pod `rs-flowstate-ros-bridge-0`, starts a virtual
+  display `:99`, waits 60 s for RViz to load the meshes, and connects to the
+  Zenoh router at `tcp/127.0.0.1:17447`. It runs `omts_app` against whatever
+  the cluster has deployed, so deploy with `--operation_mode=sim` (a solution
+  deployed in `real` mode would move the physical robot).
+- Duration, measured on 16 December 2026 on the development machine
+  (wall-clock, including the start of the application): 146.2 s for the grid
+  cycle and 169.3 s for the vision-guided cycle, plus the 60 s RViz start. The
+  script prints `- result: success` and the wall time when the cycle ended
+  well, and then the listing of the MP4 file.
 
 ### 5. Testing and developer tools
 

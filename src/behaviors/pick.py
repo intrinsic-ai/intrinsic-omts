@@ -133,6 +133,19 @@ def build_pick_from_infeed_subtree(
         ),
       ]
     )
+  else:
+    # Blind grid pick: the part's pose is known from the world, no camera.
+    tasks.append(
+      vision.build_frame_update_task_from_world(
+        workpiece_object_name=workpiece_object_name,
+        approach_offset_z=approach_offset_z,
+        parent_object=parent_object,
+        pregrasp_frame_name=pregrasp_frame_name,
+        grasp_frame_name=grasp_frame_name,
+        tool_object_name=config.robot.tool_object_name,
+        tool_frame_name=config.robot.tool_frame_name,
+      )
+    )
 
   open_task = gripper.build_open_task(name="Open Gripper")
   use_direct_grasp_approach = plans_exact_contacts(grasp_planner)
