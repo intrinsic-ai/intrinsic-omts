@@ -33,7 +33,9 @@ runs the [`antipodal_mesh_plan_grasp`](../skills/antipodal_mesh_plan_grasp/) ski
    inverse kinematics at the pregrasp (jaws open), then a collision-checked
    Cartesian-linear plan to the grasp. This uses
    Core's own collision models of the gripper, the part, the table and the
-   enclosure.
+   enclosure. If either check fails, the planner rotates both poses 180°
+   about the tool's approach axis and repeats the checks with the jaws swapped.
+   Both orientations count as one candidate toward `max_candidates`.
 3. Writes the first candidate that passes to the `grasp` and `pre_grasp`
    frames, creating missing frames on `root`. If none passes, the skill fails.
 
@@ -96,7 +98,7 @@ mesh's triangle count; see the measured
 | Name | Default | Bounds | Meaning |
 | :--- | :--- | :--- | :--- |
 | `num_samples` | 4000 | integer, 1 to 20000 | Contact points sampled on the part's side faces. |
-| `max_candidates` | 20 | integer, 1 to 1000 | Grasps returned, best first. |
+| `max_candidates` | 20 | integer, 1 to 1000 | Maximum grasps to generate and check, best first. Stops at the first feasible grasp. |
 | `seed` | 42 | integer, 0 to 2147483647 | Sampling seed; the same seed gives the same grasps. |
 | `max_triangles` | 25000 | integer, 1 to 100000 | Meshes with more triangles are rejected. |
 | `friction_cone_half_angle_deg` | 15.0 | (0, 90) | Max angle of jaw axis to face normal. |

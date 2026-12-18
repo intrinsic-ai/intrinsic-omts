@@ -41,8 +41,8 @@ message AntipodalMeshPlanGraspParams {
   optional double max_approach_tilt_deg = 8;
   // Clearance required by the collision checks.
   optional double collision_margin_m = 9;
-  // Candidates checked with the motion planner before giving up.
-  optional int32 max_checked_candidates = 10;
+  // Ignored. Use max_candidates to limit both generation and feasibility checks.
+  optional int32 max_checked_candidates = 10 [deprecated = true];
   // The motion planner service, resolved by the solution.
   intrinsic_proto.assets.v1.ResolvedDependency
       motion_planner_service = 11 [(intrinsic_proto.assets.field_metadata)

@@ -14,6 +14,8 @@
 
 """Skill that plans a mesh grasp and checks it with the motion planner."""
 
+import dataclasses
+
 import grpc
 import numpy as np
 from absl import logging
@@ -40,6 +42,9 @@ NO_FEASIBLE_GRASP = 10400
 
 # Object World name for the geometry an entity is rendered with.
 _VISUAL_GEOMETRY = "Intrinsic_Visual"
+
+# A half-turn about tool-local Z exchanges the jaws without moving the TCP.
+_JAW_SWAP = np.diag([-1.0, -1.0, 1.0, 1.0])
 
 
 def _value(params, field, default):
@@ -179,10 +184,18 @@ class AntipodalMeshPlanGrasp(skill_interface.Skill):
         world.world_id, params.motion_planner_service
       )
     planner = planner or context.motion_planner
-    checked = found[: _value(params, "max_checked_candidates", 10)]
-    for index, candidate in enumerate(checked, 1):
+    for index, candidate in enumerate(found, 1):
       if not self._feasible(planner, params, candidate, settings):
-        continue
+        candidate = dataclasses.replace(
+          candidate,
+          grasp=candidate.grasp @ _JAW_SWAP,
+          pregrasp=candidate.pregrasp @ _JAW_SWAP,
+        )
+        if not self._feasible(planner, params, candidate, settings):
+          continue
+        logging.info(
+          "Mesh grasp %d reachable only with the jaws swapped.", index
+        )
       grasp = data_types.Pose3.from_matrix4x4(candidate.grasp)
       for frame, parent_frame, transform in (
         (params.grasp_frame, None, grasp),
@@ -223,7 +236,7 @@ class AntipodalMeshPlanGrasp(skill_interface.Skill):
       )
     raise skill_interface.SkillError(
       NO_FEASIBLE_GRASP,
-      f"None of the {len(checked)} checked mesh grasps ({len(found)} found) "
+      f"None of the {len(found)} checked mesh grasps "
       "is reachable without collision.",
     )
 

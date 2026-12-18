@@ -272,8 +272,8 @@ class AntipodalMeshPlanGraspSkillTest(absltest.TestCase):
     )
     planner.check_collisions.assert_not_called()
 
-  def test_skips_an_approach_that_cannot_be_planned(self):
-    result, _ = _execute(_Planner(plan_failures=1))
+  def test_skips_a_grasp_when_neither_approach_can_be_planned(self):
+    result, _ = _execute(_Planner(plan_failures=2))
     self.assertEqual(result.num_checked, 2)
 
   def test_rejects_an_empty_approach_path(self):
@@ -316,12 +316,29 @@ class AntipodalMeshPlanGraspSkillTest(absltest.TestCase):
     np.testing.assert_allclose(grasp[:2, 3], [0.3, 0.2], atol=0.01)
     np.testing.assert_allclose(pregrasp[2, 3] - grasp[2, 3], 0.1, atol=1e-9)
 
-  def test_skips_candidates_without_an_ik_solution(self):
-    # The first candidate's pregrasp IK fails; the second passes.
-    result, world = _execute(_Planner(ik_failures=1))
+  def test_swaps_jaws_at_the_same_contacts_when_pregrasp_ik_fails(self):
+    _, original = _execute(_Planner())
+    planner = _Planner(ik_failures=1)
+    result, world = _execute(planner, search={"max_candidates": 1})
 
-    self.assertEqual(result.num_checked, 2)
-    self.assertIn("grasp", world.updates)
+    self.assertEqual(planner.ik_calls, 2)
+    self.assertEqual(result.num_checked, 1)
+    for frame in ("grasp", "pre_grasp"):
+      expected = original.updates[frame].copy()
+      expected[:3, :2] *= -1
+      np.testing.assert_allclose(world.updates[frame], expected, atol=1e-9)
+    np.testing.assert_allclose(
+      world.updates["grasp"] @ world.updates["grasp_workpiece"],
+      world.object_pose.matrix4x4(),
+      atol=1e-9,
+    )
+
+  def test_reaches_the_last_candidate_beyond_the_old_ten_grasp_limit(self):
+    result, _ = _execute(
+      _Planner(ik_failures=22), search={"max_candidates": 12}
+    )
+    self.assertEqual(result.num_candidates, 12)
+    self.assertEqual(result.num_checked, 12)
 
   def test_fails_when_every_approach_collides(self):
     world = _World()
