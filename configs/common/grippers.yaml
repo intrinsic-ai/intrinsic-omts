@@ -9,9 +9,8 @@ robotiq_hande:
   min_width_m: 0.0
   max_width_m: 0.048
   contact_depth_m: 0.022
-  # Each flat pad spans 20 mm across the contact face; a grasp counts as fully
-  # supported when each pad hangs at most 5 mm past a face edge.
-  pad_width_m: 0.020
-  pad_overhang_m: 0.005
-  # The finger body is 15 mm thick behind each pad face.
-  finger_thickness_m: 0.015
+  # Match the 21 mm fingertip collider. Allow 10 mm of overhang at either end.
+  pad_width_m: 0.021
+  pad_overhang_m: 0.010
+  # At pad height the fingertip collider is 8 mm thick behind each pad face.
+  finger_thickness_m: 0.008

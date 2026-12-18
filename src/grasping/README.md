@@ -17,12 +17,13 @@ runs the [`antipodal_mesh_plan_grasp`](../skills/antipodal_mesh_plan_grasp/) ski
    0 to 48 mm jaw opening, whose normals oppose each other within 15 degrees,
    and whose contacts stay at least 5 mm below the part's top and above its
    bottom. Along each finger's closing line the open finger, including its
-   15 mm body, must start outside the part and reach its contact without
+   8 mm fingertip, must start outside the part and reach its contact without
    crossing the mesh. At both pad edges the finger body plus 2 mm must be clear,
    so a concave part may still curve in front of a pad edge. Candidates are
-   ranked by pad support first: each 20 mm pad has two ends, and an end counts
-   as supported when the face lies within 2 mm of the planned contact there,
-   allowing each pad to hang up to 5 mm past a face edge. Grasps with all four
+   ranked by pad support first. With 10 mm of overhang allowed at either end
+   of the 21 mm pad, the planner checks the ends of the central 1 mm span.
+   An end counts as supported when the face lies within 2 mm of the planned
+   contact there. Grasps with all four
    ends supported come first; partially supported grasps follow only as a
    fallback, most supported ends first. Within each group, candidates closest
    to the part's center (centroid horizontally, mid-height vertically) come

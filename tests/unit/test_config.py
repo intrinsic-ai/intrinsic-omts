@@ -466,9 +466,9 @@ class GraspConfigTest(absltest.TestCase):
 
   def test_loads_hand_e_pad_geometry(self):
     jaws = load_gripper_jaws("robotiq_hande")
-    self.assertEqual(jaws.pad_width_m, 0.020)
-    self.assertEqual(jaws.pad_overhang_m, 0.005)
-    self.assertEqual(jaws.finger_thickness_m, 0.015)
+    self.assertEqual(jaws.pad_width_m, 0.021)
+    self.assertEqual(jaws.pad_overhang_m, 0.010)
+    self.assertEqual(jaws.finger_thickness_m, 0.008)
     self.assertEqual(jaws.contact_depth_m, 0.022)
 
 
