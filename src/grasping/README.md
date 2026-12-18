@@ -122,7 +122,7 @@ prompt and the mesh as the pose estimator
 | :--- | :--- |
 | `banana` | `banana` |
 | `banana_scanned` | `banana` |
-| `bracket` | `U-shaped metal bracket` |
+| `bracket` | `U-shaped bracket` |
 | `pliers_scanned` | `pliers` |
 
 Set both variables once, then run the steps below in the same shell.
