@@ -87,6 +87,7 @@ class AntipodalMeshGraspPlanner(GraspPlannerInterface):
         jaw_pad_width_m=self._jaws.pad_width_m,
         jaw_pad_overhang_m=self._jaws.pad_overhang_m,
         jaw_finger_thickness_m=self._jaws.finger_thickness_m,
+        jaw_finger_reach_m=self._jaws.finger_reach_m,
         # Unset search settings are left to the planner's defaults.
         **{
           field: getattr(self._mesh, field)

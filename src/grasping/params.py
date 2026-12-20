@@ -117,6 +117,9 @@ class GripperModel:
       contact face while still counting as supported.
     finger_thickness_m: Finger body thickness behind the open pad face,
       checked for clearance along the jaw axis.
+    finger_reach_m: Optional largest height of the part above the contact
+      point, before it meets the gripper between the fingers. Zero disables
+      the limit.
   """
 
   min_width_m: float
@@ -125,6 +128,7 @@ class GripperModel:
   pad_width_m: float = 0.0
   pad_overhang_m: float = 0.0
   finger_thickness_m: float = 0.0
+  finger_reach_m: float = 0.0
 
   def __post_init__(self):
     for field in dataclasses.fields(self):

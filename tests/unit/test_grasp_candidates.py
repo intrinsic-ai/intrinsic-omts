@@ -318,6 +318,17 @@ class TopDownGraspsTest(absltest.TestCase):
     self.assertBetween(max(contact_z), -0.005, 0.005)
     self.assertLess(abs(contact_z[0]), 0.002)
 
+  def test_tall_parts_are_gripped_within_the_finger_reach(self):
+    gripper = dataclasses.replace(_GRIPPER, finger_reach_m=0.030)
+    found = candidates.top_down_grasps(
+      *_centered_box((0.04, 0.1, 0.1)), np.eye(4), gripper
+    )
+
+    self.assertNotEmpty(found)
+    for candidate in found:
+      contact_z = candidate.grasp[2, 3] - gripper.contact_depth_m
+      self.assertGreaterEqual(contact_z, 0.05 - 0.030 - 1e-9)
+
   def test_part_lower_than_both_edge_margins_has_no_grasp(self):
     self.assertEmpty(
       candidates.top_down_grasps(

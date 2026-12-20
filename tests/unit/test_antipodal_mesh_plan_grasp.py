@@ -192,6 +192,7 @@ _JAWS = GripperModel(
   pad_width_m=0.020,
   pad_overhang_m=0.005,
   finger_thickness_m=0.015,
+  finger_reach_m=0.030,
 )
 _JAW_PARAMS = {
   "jaw_min_width_m": _JAWS.min_width_m,
@@ -472,6 +473,7 @@ class AntipodalMeshGraspPlannerTest(absltest.TestCase):
     self.assertEqual(kwargs["jaw_pad_width_m"], 0.020)
     self.assertEqual(kwargs["jaw_pad_overhang_m"], 0.005)
     self.assertEqual(kwargs["jaw_finger_thickness_m"], 0.015)
+    self.assertEqual(kwargs["jaw_finger_reach_m"], 0.030)
 
   @mock.patch("src.hardware.antipodal_mesh_grasp_planner.bt.Task")
   def test_passes_only_the_configured_search_parameters(self, unused_task):

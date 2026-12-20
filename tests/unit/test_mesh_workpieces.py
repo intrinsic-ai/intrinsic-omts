@@ -98,6 +98,23 @@ class MeshWorkpiecesTest(absltest.TestCase):
             candidate.width_m, gripper.min_width_m, gripper.max_width_m
           )
 
+  def test_grasps_keep_the_part_below_the_finger_mounts(self):
+    # From the Hand-E colliders: the mounts end 9.5 mm above `tool_frame`. The
+    # skill keeps a collision margin of 2 mm.
+    highest_top_above_tool_m = 0.0095 - 0.002
+    gripper = load_gripper_jaws("robotiq_hande")
+    for workpiece, scene_path, mesh_path in _WORKPIECES:
+      with self.subTest(workpiece=workpiece):
+        pose = _scene_pose(scene_path, workpiece)
+        vertices, triangles = mesh.read_glb(mesh_path)
+        top_z = (vertices @ pose[:3, :3].T + pose[:3, 3])[:, 2].max()
+        for candidate in candidates.top_down_grasps(
+          vertices, triangles, pose, gripper
+        ):
+          self.assertLess(
+            top_z - candidate.grasp[2, 3], highest_top_above_tool_m
+          )
+
   def test_scanned_workpieces_start_just_above_the_table(self):
     scanned = [w for w in _WORKPIECES if w[0].endswith("_scanned")]
     self.assertNotEmpty(scanned)

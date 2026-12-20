@@ -487,6 +487,7 @@ class GraspConfigTest(absltest.TestCase):
     self.assertEqual(jaws.pad_width_m, 0.021)
     self.assertEqual(jaws.pad_overhang_m, 0.010)
     self.assertEqual(jaws.finger_thickness_m, 0.008)
+    self.assertEqual(jaws.finger_reach_m, 0.029)
     self.assertEqual(jaws.contact_depth_m, 0.022)
 
 

@@ -16,7 +16,9 @@ runs the [`antipodal_mesh_plan_grasp`](../skills/antipodal_mesh_plan_grasp/) ski
    point through the part to the opposite contact, and keeps pairs that fit the
    0 to 48 mm jaw opening, whose normals oppose each other within 15 degrees,
    and whose contacts stay at least 5 mm below the part's top and above its
-   bottom. Along each finger's closing line the open finger, including its
+   bottom. Contacts also stay at most 29 mm below the top, so that tall parts
+   do not hit the finger mounts (`finger_reach_m` in the gripper catalogue).
+   Along each finger's closing line the open finger, including its
    8 mm fingertip, must start outside the part and reach its contact without
    crossing the mesh. At both pad edges the finger body plus 2 mm must be clear,
    so a concave part may still curve in front of a pad edge. Candidates are

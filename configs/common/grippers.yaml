@@ -14,3 +14,6 @@ robotiq_hande:
   pad_overhang_m: 0.010
   # At pad height the fingertip collider is 8 mm thick behind each pad face.
   finger_thickness_m: 0.008
+  # The finger mounts start 31.5 mm above the contact and leave a gap of only
+  # 37 mm. Keep 2.5 mm of room below them.
+  finger_reach_m: 0.029

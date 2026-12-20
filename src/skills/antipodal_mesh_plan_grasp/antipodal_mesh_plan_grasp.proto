@@ -74,6 +74,9 @@ message AntipodalMeshPlanGraspParams {
   optional double pad_edge_approach_clearance_m = 25;
   optional double dedup_position_m = 26;
   optional double dedup_yaw_deg = 27;
+  // Largest height of the workpiece above the contact point, before it meets
+  // the gripper between the fingers. Zero or unset disables the limit.
+  optional double jaw_finger_reach_m = 28;
 }
 
 message AntipodalMeshPlanGraspResult {

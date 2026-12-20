@@ -86,6 +86,9 @@ def sample_contacts(
     & (low >= bottom + edge_margin_m)
     & (high <= top - edge_margin_m)
   )
+  if gripper.finger_reach_m:
+    # The part's top must stay below the gripper between the fingers.
+    keep &= top - (low + high) / 2 <= gripper.finger_reach_m
   return ContactSamples(points, inward, width, opposing, keep, bottom, top)
 
 
