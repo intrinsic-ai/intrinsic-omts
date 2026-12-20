@@ -368,8 +368,12 @@ class Robot:
     protos = self._preplan_motion_skill.intrinsic_proto.skills
     skill_calls = []
     for task in move_tasks:
+      call = task.proto.task.call_behavior
       params = protos.MoveRobotParams.wrapped_type()
-      task.proto.task.call_behavior.parameters.Unpack(params)
+      if call.assignments or not call.parameters.Unpack(params):
+        raise ValueError(
+          f"{task.name!r} must be a move_robot task without blackboard values."
+        )
       skill_calls.append(protos.PreplanMotionSkillCall(move_robot=params))
     return bt.Task(
       action=self._preplan_motion_skill(skills=skill_calls), name=name
