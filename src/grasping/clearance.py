@@ -34,52 +34,6 @@ def _starts_inside(hits, directions, normals):
   return np.isfinite(nearest) & (facing > 0)
 
 
-def _finger_ray_starts(contact, inward, width, travel, offset):
-  """Start points of the two fingers' closing rays, shifted by offset."""
-  far = contact + inward * width
-  return np.stack(
-    [contact - inward * travel + offset, far + inward * travel + offset]
-  )
-
-
-def _pad_offsets(pad_axis, pad_width_m) -> tuple[np.ndarray, np.ndarray]:
-  """Offsets of the two pad edges from the pad centre."""
-  half = pad_axis * (pad_width_m / 2)
-  return (half, -half)
-
-
-def _pad_edges_clear(
-  contact,
-  inward,
-  width,
-  travel,
-  gripper,
-  corners,
-  normals,
-  pad_axis,
-  *,
-  clearance_m,
-) -> bool:
-  """True if the open finger body at both pad edges is outside the part.
-
-  Only three lines per finger are checked (centre and two edges). Edges
-  need only the finger body plus `clearance_m` clear, so a concave
-  part may curve in front of a pad edge while the fingers close. Rays
-  follow the sampled face normal; the tool x axis is its horizontal
-  projection (they differ by at most max_tilt_deg).
-  """
-  required = min(travel - 1e-4, gripper.finger_thickness_m + clearance_m)
-  directions = np.stack([inward, -inward])
-  for offset in _pad_offsets(pad_axis, gripper.pad_width_m):
-    starts = _finger_ray_starts(contact, inward, width, travel, offset)
-    hits = ray_hits(starts, directions, corners)
-    if _starts_inside(hits, directions, normals).any():
-      return False
-    if (hits.min(axis=1) < required).any():
-      return False
-  return True
-
-
 def closing_path_clear(
   contact,
   inward,
@@ -91,27 +45,34 @@ def closing_path_clear(
   *,
   clearance_m,
 ) -> bool:
-  """True if the finger centres and edges have the required clearance."""
+  """True if the finger centres and edges have the required clearance.
+
+  Only three lines per finger are checked (centre and two edges). Edges
+  need only the finger body plus `clearance_m` clear, so a concave
+  part may curve in front of a pad edge while the fingers close. Rays
+  follow the sampled face normal; the tool x axis is its horizontal
+  projection (they differ by at most max_tilt_deg).
+  """
   travel = (gripper.max_width_m - width) / 2 + gripper.finger_thickness_m
   if travel <= 1e-6:
     return True
+  # Both fingers start behind their open pad and close towards each other.
+  starts = np.stack(
+    [contact - inward * travel, contact + inward * (width + travel)]
+  )
   directions = np.stack([inward, -inward])
-  starts = _finger_ray_starts(contact, inward, width, travel, np.zeros(3))
-  hits = ray_hits(starts, directions, corners)
-  if _starts_inside(hits, directions, normals).any():
+
+  def clear(offset, required):
+    hits = ray_hits(starts + offset, directions, corners)
+    if _starts_inside(hits, directions, normals).any():
+      return False
+    return bool((hits.min(axis=1) >= required).all())
+
+  reach = travel - 1e-4
+  if not clear(np.zeros(3), reach):
     return False
-  if not (hits.min(axis=1) >= travel - 1e-4).all():
-    return False
-  if gripper.pad_width_m > 0:
-    return _pad_edges_clear(
-      contact,
-      inward,
-      width,
-      travel,
-      gripper,
-      corners,
-      normals,
-      pad_axis,
-      clearance_m=clearance_m,
-    )
-  return True
+  if gripper.pad_width_m == 0:
+    return True
+  edge = pad_axis * (gripper.pad_width_m / 2)
+  required = min(reach, gripper.finger_thickness_m + clearance_m)
+  return clear(edge, required) and clear(-edge, required)

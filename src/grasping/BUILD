@@ -13,7 +13,6 @@ py_library(
 py_library(
     name = "candidates",
     srcs = [
-        "__init__.py",
         "candidates.py",
         "clearance.py",
         "contacts.py",

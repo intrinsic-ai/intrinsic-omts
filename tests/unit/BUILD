@@ -56,6 +56,7 @@ py_test(
     srcs = ["test_antipodal_mesh_plan_grasp.py"],
     deps = [
         "//src/core:config",
+        "//src/grasping:params",
         "//src/hardware:antipodal_mesh_grasp_planner",
         "//src/skills/antipodal_mesh_plan_grasp",
         "//src/skills/antipodal_mesh_plan_grasp:antipodal_mesh_plan_grasp_py_pb2",
@@ -102,6 +103,7 @@ py_test(
     deps = [
         "//src/core:config",
         "//src/grasping:candidates",
+        "//src/grasping:params",
         "//tools/grasping:benchmark_grasps_lib",
         "//tools/grasping:grasp_tool_lib",
         "//tools/grasping:plot_grasps_lib",

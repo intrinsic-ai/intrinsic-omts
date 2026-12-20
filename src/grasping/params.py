@@ -27,21 +27,13 @@ INT_BOUNDS = {
   "seed": (0, 2**31 - 1),
   "max_triangles": (1, 100000),
 }
-# Floats must be finite; open/closed ends as listed.
+# (min, max, min allowed, max allowed) per field; floats must be finite.
 FLOAT_BOUNDS = {
-  "friction_cone_half_angle_deg": (0.0, 90.0),  # open (0, 90)
-  "pad_contact_tolerance_m": (0.0, 0.01),  # closed [0, 0.01]
-  "pad_edge_approach_clearance_m": (0.0, 0.01),  # closed [0, 0.01]
-  "dedup_position_m": (0.0, 0.05),  # (0, 0.05]
-  "dedup_yaw_deg": (0.0, 180.0),  # (0, 180]
-}
-# Whether each end of a float range is itself allowed.
-_CLOSED_ENDS = {
-  "friction_cone_half_angle_deg": (False, False),
-  "pad_contact_tolerance_m": (True, True),
-  "pad_edge_approach_clearance_m": (True, True),
-  "dedup_position_m": (False, True),
-  "dedup_yaw_deg": (False, True),
+  "friction_cone_half_angle_deg": (0.0, 90.0, False, False),
+  "pad_contact_tolerance_m": (0.0, 0.01, True, True),
+  "pad_edge_approach_clearance_m": (0.0, 0.01, True, True),
+  "dedup_position_m": (0.0, 0.05, False, True),
+  "dedup_yaw_deg": (0.0, 180.0, False, True),
 }
 
 
@@ -93,8 +85,7 @@ def check_search_value(name, value, prefix=""):
     rule = f"an integer in [{low}, {high}]"
     valid = type(value) is int and low <= value <= high
   else:
-    low, high = FLOAT_BOUNDS[name]
-    low_closed, high_closed = _CLOSED_ENDS[name]
+    low, high, low_closed, high_closed = FLOAT_BOUNDS[name]
     rule = (
       f"a number in {'[' if low_closed else '('}{low:g}, "
       f"{high:g}{']' if high_closed else ')'}"
@@ -134,3 +125,11 @@ class GripperModel:
   pad_width_m: float = 0.0
   pad_overhang_m: float = 0.0
   finger_thickness_m: float = 0.0
+
+  def __post_init__(self):
+    for field in dataclasses.fields(self):
+      value = getattr(self, field.name)
+      if not math.isfinite(value) or value < 0:
+        raise ValueError(f"{field.name} must be finite and nonnegative.")
+    if self.min_width_m > self.max_width_m:
+      raise ValueError("min_width_m must not exceed max_width_m.")

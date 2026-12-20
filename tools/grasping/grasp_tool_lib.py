@@ -51,7 +51,7 @@ def load_setup(config_path: str = DEFAULT_CONFIG) -> PlannerSetup:
   if mesh.jaws is None:
     raise ValueError(f"Set grasp.antipodal_mesh.gripper in {config_path}.")
   return PlannerSetup(
-    gripper=candidates.GripperModel(**dataclasses.asdict(mesh.jaws)),
+    gripper=mesh.jaws,
     mesh=mesh,
     search=candidates.SearchParams(
       **{

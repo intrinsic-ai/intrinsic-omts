@@ -14,7 +14,6 @@
 
 """Offline grasp tools: planner settings, rest pose and grasp plots."""
 
-import dataclasses
 import pathlib
 
 import numpy as np
@@ -31,10 +30,7 @@ class GraspToolsTest(absltest.TestCase):
   def test_load_setup_uses_the_app_config(self):
     setup = grasp_tool_lib.load_setup(grasp_tool_lib.DEFAULT_CONFIG)
 
-    jaws = load_gripper_jaws("robotiq_hande")
-    self.assertEqual(
-      setup.gripper, candidates.GripperModel(**dataclasses.asdict(jaws))
-    )
+    self.assertEqual(setup.gripper, load_gripper_jaws("robotiq_hande"))
     config_text = pathlib.Path(grasp_tool_lib.DEFAULT_CONFIG).read_text(
       encoding="utf-8"
     )

@@ -30,6 +30,7 @@ from src.core.config import (
   AppConfig,
   GraspConfig,
   GripperConfig,
+  ReturnShiftConfig,
   load_app_config,
   load_gripper_jaws,
   with_workpiece,
@@ -414,6 +415,23 @@ class GraspConfigTest(absltest.TestCase):
 
   def test_antipodal_mesh_defaults_to_no_gripper(self):
     self.assertIsNone(GraspConfig().antipodal_mesh.gripper)
+
+  def test_rejects_non_finite_mesh_distances(self):
+    for name in ("pregrasp_distance_m", "contact_edge_margin_m"):
+      for value in (float("nan"), float("inf")):
+        with (
+          self.subTest(name=name, value=value),
+          self.assertRaisesRegex(ValueError, name),
+        ):
+          AntipodalMeshConfig(**{name: value})
+
+  def test_rejects_invalid_return_shift_tries(self):
+    for max_tries in (0, -1, 2.0, True):
+      with (
+        self.subTest(max_tries=max_tries),
+        self.assertRaisesRegex(ValueError, "max_tries"),
+      ):
+        ReturnShiftConfig(0.25, 0.2, 0.1, 0.1, max_tries=max_tries)
 
   def test_rejects_a_negative_contact_edge_margin(self):
     with self.assertRaisesRegex(

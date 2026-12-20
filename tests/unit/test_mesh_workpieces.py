@@ -14,7 +14,6 @@
 
 """Every mesh workpiece has grasp candidates on its mesh in its scene pose."""
 
-import dataclasses
 import math
 import pathlib
 
@@ -87,8 +86,7 @@ def _scene_pose(scene_path, object_name):
 
 class MeshWorkpiecesTest(absltest.TestCase):
   def test_workpieces_have_grasp_candidates(self):
-    jaws = load_gripper_jaws("robotiq_hande")
-    gripper = candidates.GripperModel(**dataclasses.asdict(jaws))
+    gripper = load_gripper_jaws("robotiq_hande")
     for workpiece, scene_path, mesh_path in _WORKPIECES:
       with self.subTest(workpiece=workpiece):
         found = candidates.top_down_grasps(

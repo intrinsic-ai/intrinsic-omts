@@ -27,8 +27,8 @@ from intrinsic.math.python import data_types
 from intrinsic.skills.python import skill_interface
 from intrinsic.world.proto import object_world_service_pb2
 
-from src.core.config import AntipodalMeshConfig, GraspConfig, JawGeometry
-from src.grasping.params import SEARCH_FIELDS
+from src.core.config import AntipodalMeshConfig, GraspConfig
+from src.grasping.params import SEARCH_FIELDS, GripperModel
 from src.hardware.antipodal_mesh_grasp_planner import AntipodalMeshGraspPlanner
 from src.skills.antipodal_mesh_plan_grasp import (
   antipodal_mesh_plan_grasp,
@@ -184,8 +184,8 @@ class _Planner:
     )
 
 
-# The Hand-E in configs/common/grippers.yaml.
-_JAWS = JawGeometry(
+# Wider than the Hand-E, so that it spans the 40 mm test part with room to spare.
+_JAWS = GripperModel(
   min_width_m=0.01,
   max_width_m=0.06,
   contact_depth_m=0.022,

@@ -22,7 +22,11 @@ from typing import Any, TypeVar
 import yaml
 
 from src.core.types import GraspPlannerType, Touchdown
-from src.grasping.params import SEARCH_FIELDS, check_search_value
+from src.grasping.params import (
+  SEARCH_FIELDS,
+  GripperModel,
+  check_search_value,
+)
 
 _T = TypeVar("_T")
 
@@ -223,10 +227,17 @@ class ReturnShiftConfig:
   bounds_x: float
   bounds_y: float
   bounds_rz_degrees: float = 0.0
-  # Samples tried before the return fails. A sample is dropped when the
+  # Placements tried before the return fails. A placement is dropped when the
   # approach to it cannot be planned, for example because no IK solution lies
   # within the joint limits.
   max_tries: int = 10
+
+  def __post_init__(self) -> None:
+    if type(self.max_tries) is not int or self.max_tries < 1:
+      raise ValueError(
+        "cycle.return_shift.max_tries must be a positive integer, got "
+        f"{self.max_tries!r}."
+      )
 
 
 # Catalogue of parallel-jaw grippers, relative to the working directory like
@@ -234,32 +245,7 @@ class ReturnShiftConfig:
 GRIPPER_CATALOG = pathlib.Path("configs/common/grippers.yaml")
 
 
-@dataclasses.dataclass(frozen=True)
-class JawGeometry:
-  """Parallel-jaw geometry of a gripper in the gripper catalogue.
-
-  Attributes:
-      min_width_m: Smallest gap between the finger pads.
-      max_width_m: Gap between the finger pads when fully open.
-      contact_depth_m: Distance along the tool z axis from the tool frame to
-        the finger pads.
-      pad_width_m: Horizontal pad span across the contact face, perpendicular
-        to the closing direction. Zero disables pad-end checks.
-      pad_overhang_m: Distance each pad end may overhang past the contact face
-        while still counting as supported.
-      finger_thickness_m: Finger body thickness behind the open pad face,
-        checked for clearance along the jaw axis.
-  """
-
-  min_width_m: float
-  max_width_m: float
-  contact_depth_m: float
-  pad_width_m: float = 0.0
-  pad_overhang_m: float = 0.0
-  finger_thickness_m: float = 0.0
-
-
-def load_gripper_jaws(name: str) -> JawGeometry:
+def load_gripper_jaws(name: str) -> GripperModel:
   """Returns the jaw geometry of gripper `name` from the gripper catalogue.
 
   Raises:
@@ -270,7 +256,7 @@ def load_gripper_jaws(name: str) -> JawGeometry:
     raise KeyError(
       f"Unknown gripper '{name}'; {GRIPPER_CATALOG} defines {sorted(catalog)}."
     )
-  return JawGeometry(**catalog[name])
+  return GripperModel(**catalog[name])
 
 
 @dataclasses.dataclass(frozen=True)
@@ -296,7 +282,7 @@ class AntipodalMeshConfig:
   """
 
   gripper: str | None = None
-  jaws: JawGeometry | None = None
+  jaws: GripperModel | None = None
   pregrasp_distance_m: float = 0.1
   max_approach_tilt_deg: float = 10.0
   contact_edge_margin_m: float = 0.005
@@ -312,7 +298,7 @@ class AntipodalMeshConfig:
   dedup_yaw_deg: float | None = None
 
   def __post_init__(self) -> None:
-    if self.pregrasp_distance_m <= 0.0:
+    if not 0.0 < self.pregrasp_distance_m < math.inf:
       raise ValueError(
         "grasp.antipodal_mesh.pregrasp_distance_m must be positive, got "
         f"{self.pregrasp_distance_m}."
@@ -322,7 +308,7 @@ class AntipodalMeshConfig:
         "grasp.antipodal_mesh.max_approach_tilt_deg must be in [0, 90), got "
         f"{self.max_approach_tilt_deg}."
       )
-    if self.contact_edge_margin_m < 0.0:
+    if not 0.0 <= self.contact_edge_margin_m < math.inf:
       raise ValueError(
         "grasp.antipodal_mesh.contact_edge_margin_m must not be negative, got "
         f"{self.contact_edge_margin_m}."

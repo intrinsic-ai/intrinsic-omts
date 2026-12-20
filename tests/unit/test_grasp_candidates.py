@@ -21,6 +21,7 @@ import numpy as np
 from absl.testing import absltest
 
 from src.grasping import candidates, clearance, params
+from src.grasping import mesh as mesh_lib
 
 # Outward-facing triangles of the unit cube [0, 1]^3.
 _CUBE_TRIANGLES = (
@@ -202,7 +203,7 @@ class TopDownGraspsTest(absltest.TestCase):
       [[0.5, 0.5, 0.5], [0.3, 0.41, 0.57], [-0.5, 0.5, 0.5], [2, 0.5, 0.5]]
     )
     directions = np.repeat([[1.0, 0.0, 0.0]], len(starts), axis=0)
-    hits = candidates._ray_hits(starts, directions, corners)
+    hits = mesh_lib.ray_hits(starts, directions, corners)
 
     # The first ray leaves through the face diagonal, hitting two triangles.
     self.assertEqual(np.count_nonzero(np.isfinite(hits[0])), 2)
@@ -415,45 +416,6 @@ class TopDownGraspsTest(absltest.TestCase):
     self.assertEqual(len(first), len(second))
     for a, b in zip(first, second, strict=True):
       np.testing.assert_array_equal(a.grasp, b.grasp)
-
-  def test_approach_frame_rotates_with_the_part(self):
-    mesh = _centered_box((0.04, 0.10, 0.03))
-    pose = np.eye(4)
-    pose[:3, 3] = (0.3, -0.2, 0.7)
-    preferred = np.array([0.6, 0.8, 0.0])
-    r = np.array([[1.0, 0.0, 0.0], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0]])
-    r4 = np.eye(4)
-    r4[:3, :3] = r
-    rotated_pose = r4 @ pose
-    rotated_preferred = r @ preferred
-    inputs = (pose, preferred, rotated_pose, rotated_preferred)
-    originals = [array.copy() for array in inputs]
-
-    def plan(world_r_approach, world_t_object, preferred_jaw_axis):
-      return candidates._grasps_along(
-        world_r_approach,
-        *mesh,
-        world_t_object,
-        _GRIPPER,
-        pregrasp_distance_m=0.1,
-        max_tilt_deg=10.0,
-        edge_margin_m=0.005,
-        preferred_jaw_axis=preferred_jaw_axis,
-        search=candidates.SearchParams(),
-      )
-
-    reference = plan(np.eye(3), pose, preferred)
-    rotated = plan(r, rotated_pose, rotated_preferred)
-
-    self.assertNotEmpty(reference)
-    self.assertEqual(len(reference), len(rotated))
-    for ref, rot in zip(reference, rotated, strict=True):
-      np.testing.assert_allclose(r4 @ ref.grasp, rot.grasp, atol=1e-9)
-      np.testing.assert_allclose(r4 @ ref.pregrasp, rot.pregrasp, atol=1e-9)
-      np.testing.assert_allclose(rot.grasp[:3, 2], [0, 1, 0], atol=1e-9)
-      self.assertEqual(ref.width_m, rot.width_m)
-    for array, original in zip(inputs, originals, strict=True):
-      np.testing.assert_array_equal(array, original)
 
 
 class ValidateMeshTest(absltest.TestCase):

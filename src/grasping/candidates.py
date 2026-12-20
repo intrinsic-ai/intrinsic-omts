@@ -44,9 +44,6 @@ __all__ = [
   "validate_mesh",
 ]
 
-# Keep the existing direct ray-intersection test's private import working.
-_ray_hits = mesh.ray_hits
-
 _DEFAULT_SEARCH = SearchParams()
 
 
@@ -100,66 +97,10 @@ def top_down_grasps(
       the current tool x axis, to avoid unnecessary wrist rotation.
     search: Sampling, filtering and deduplication parameters.
   """
-  return _grasps_along(
-    np.eye(3),
-    vertices,
-    triangles,
-    world_t_object,
-    gripper,
-    pregrasp_distance_m=pregrasp_distance_m,
-    max_tilt_deg=max_tilt_deg,
-    edge_margin_m=edge_margin_m,
-    preferred_jaw_axis=preferred_jaw_axis,
-    search=search,
-  )
-
-
-def _grasps_along(
-  world_r_approach,
-  vertices,
-  triangles,
-  world_t_object,
-  gripper,
-  *,
-  pregrasp_distance_m,
-  max_tilt_deg,
-  edge_margin_m,
-  preferred_jaw_axis,
-  search,
-):
-  """Approach is along -z of world_r_approach; only top-down (identity) is
-  exposed.
-
-  Takes the other arguments of `top_down_grasps`, in which "horizontal",
-  "height" and "vertical" then refer to the approach frame.
-  """
-  # Plan in the approach frame, where the approach is top-down.
-  approach_t_object = np.eye(4)
-  approach_t_object[:3, :3] = world_r_approach.T @ world_t_object[:3, :3]
-  approach_t_object[:3, 3] = world_r_approach.T @ world_t_object[:3, 3]
-  preferred = world_r_approach.T @ np.asarray(preferred_jaw_axis, dtype=float)
-
-  def to_world(approach_t_tool):
-    world_t_tool = np.eye(4)
-    world_t_tool[:3, :3] = world_r_approach @ approach_t_tool[:3, :3]
-    world_t_tool[:3, 3] = world_r_approach @ approach_t_tool[:3, 3]
-    return world_t_tool
-
-  pad_width_m = gripper.pad_width_m
-  pad_overhang_m = gripper.pad_overhang_m
-  if not np.isfinite(pad_width_m) or pad_width_m < 0:
-    raise ValueError("pad_width_m must be finite and nonnegative.")
-  if not np.isfinite(pad_overhang_m) or pad_overhang_m < 0:
-    raise ValueError("pad_overhang_m must be finite and nonnegative.")
-  if (
-    not np.isfinite(gripper.finger_thickness_m)
-    or gripper.finger_thickness_m < 0
-  ):
-    raise ValueError("finger_thickness_m must be finite and nonnegative.")
   # Support is checked at both ends of the span that must stay on the face.
-  supported_span_m = max(pad_width_m - 2 * pad_overhang_m, 0.0)
+  supported_span_m = max(gripper.pad_width_m - 2 * gripper.pad_overhang_m, 0.0)
   corners, normals, areas = mesh.world_triangles(
-    vertices, triangles, approach_t_object
+    vertices, triangles, world_t_object
   )
   samples = sample_contacts(
     corners,
@@ -181,6 +122,7 @@ def _grasps_along(
   centers = points + inward * width[:, None] / 2
   offset = np.linalg.norm(centers - center, axis=1)
   order = np.lexsort((-samples.opposing, offset))
+  preferred = np.asarray(preferred_jaw_axis, dtype=float)
   down = np.array([0.0, 0.0, -1.0])
 
   candidates, seen = [], set()
@@ -217,7 +159,7 @@ def _grasps_along(
     pregrasp[2, 3] += pregrasp_distance_m
     jaw_width = float(width[i])
     supported = None
-    if pad_width_m:
+    if gripper.pad_width_m:
       supported = supported_pad_ends(
         grasp,
         jaw_width,
@@ -228,9 +170,7 @@ def _grasps_along(
         friction_cone_half_angle_deg=search.friction_cone_half_angle_deg,
         contact_tolerance_m=search.pad_contact_tolerance_m,
       )
-    candidate = Candidate(
-      to_world(grasp), to_world(pregrasp), jaw_width, supported
-    )
+    candidate = Candidate(grasp, pregrasp, jaw_width, supported)
     if supported is not None and supported < FULL_PAD_SUPPORT:
       previous = partial.get(key)
       if previous is None or supported > previous[0]:

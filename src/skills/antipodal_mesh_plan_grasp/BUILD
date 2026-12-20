@@ -32,6 +32,7 @@ py_library(
     deps = [
         ":antipodal_mesh_plan_grasp_py_pb2",
         "//src/grasping:candidates",
+        "//src/grasping:params",
         "//src/utils:math_utils",
         "@ai_intrinsic_sdks_pip_deps//numpy",
         "@com_github_grpc_grpc//src/python/grpcio/grpc:grpcio",
