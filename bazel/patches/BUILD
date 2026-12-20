@@ -3,6 +3,7 @@
 # See MODULE.bazel for the upstream BCR tracking issues and removal conditions.
 exports_files([
     "gloop.patch",
+    "gripper_release_before_open.patch",
     "llvm_header_search_paths.patch",
     "robotiq_hande_finger_colliders.patch",
     "toybox_dynamic_link.patch",

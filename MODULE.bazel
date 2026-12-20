@@ -26,6 +26,10 @@ git_override(
     patch_strip = 1,
     patches = [
         "//bazel/patches:robotiq_hande_finger_colliders.patch",
+        # TODO: Remove once INTRINSIC_CORE_COMMIT includes
+        # https://github.com/intrinsic-ai/intrinsic-core/pull/30. Without it,
+        # the simulated jaws drag the part along when they open.
+        "//bazel/patches:gripper_release_before_open.patch",
     ],
     remote = "https://github.com/intrinsic-ai/intrinsic-core.git",
 )
