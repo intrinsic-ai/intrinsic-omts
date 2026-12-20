@@ -223,6 +223,10 @@ class ReturnShiftConfig:
   bounds_x: float
   bounds_y: float
   bounds_rz_degrees: float = 0.0
+  # Samples tried before the return fails. A sample is dropped when the
+  # approach to it cannot be planned, for example because no IK solution lies
+  # within the joint limits.
+  max_tries: int = 10
 
 
 # Catalogue of parallel-jaw grippers, relative to the working directory like

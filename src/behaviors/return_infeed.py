@@ -82,6 +82,10 @@ def build_return_to_infeed_subtree(
   3. Approach `grasp_frame` standoff (`LINEAR`) and perform compliant touchdown
      along tool +Z (`create_seated_approach_tasks` with
      `config.return_touchdown`) to place finished part on table surface.
+     With a return shift, steps 1 to the standoff approach run in a `bt.Retry`
+     (`return_shift.max_tries`). The XY shift samples around the frames saved
+     before the retry, so an unreachable sample (no IK solution within the
+     joint limits) is replaced by a fresh one before the arm moves to it.
   4. Open gripper to release part and detach workpiece entity from gripper in
      the belief world.
   5. Blended retract (`[pregrasp_frame, view_frame]`, `["LINEAR", "ANY"]`) with
@@ -118,10 +122,26 @@ def build_return_to_infeed_subtree(
     )
 
   tasks: list[bt.Node] = []
+  # Tasks that choose the placement and approach it. With a return shift they
+  # are retried with a fresh sample until the approach can be planned.
+  placement_tasks: list[bt.Node] = []
 
-  if config.cycle.return_shift is not None:
-    shift = config.cycle.return_shift
+  shift = config.cycle.return_shift
+  if shift is not None:
+    frame_fields = [
+      ("string", "parent_object", parent_object),
+      ("string", "frame_name", pregrasp_frame_name),
+      ("string", "grasp_frame_name", grasp_frame_name),
+    ]
     tasks.append(
+      bt.Task(
+        name="0. Save Unshifted Return Placement Frames",
+        action=_python_script_task(
+          robot, "save_unshifted_placement_frames", frame_fields
+        ),
+      )
+    )
+    placement_tasks.append(
       bt.Task(
         name="0. Shift Return Placement Frame",
         action=_python_script_task(
@@ -146,7 +166,7 @@ def build_return_to_infeed_subtree(
     # Mesh re-picks change how the part sits in the gripper, so the tool target
     # is solved from the part pose saved at the infeed pick (see
     # `update_mesh_return_frames`).
-    tasks.append(
+    placement_tasks.append(
       bt.Task(
         name="Update Mesh Return Frames",
         action=_python_script_task(
@@ -178,7 +198,7 @@ def build_return_to_infeed_subtree(
   entry_frames = [pregrasp_frame_name]
   if transit_frame_name:
     entry_frames.insert(0, transit_frame_name)
-  tasks.append(
+  placement_tasks.append(
     create_move_through_frames_task(
       robot=robot,
       frame_names=entry_frames,
@@ -196,17 +216,32 @@ def build_return_to_infeed_subtree(
     )
   )
 
-  tasks.extend(
-    create_seated_approach_tasks(
-      robot=robot,
-      frame_name=grasp_frame_name,
-      parent_object=parent_object,
-      touchdown=touchdown,
-      config=config,
-      label="Return Infeed",
-      excluded_collision_pairs=detach_collision_pairs,
-    )
+  seated_tasks = create_seated_approach_tasks(
+    robot=robot,
+    frame_name=grasp_frame_name,
+    parent_object=parent_object,
+    touchdown=touchdown,
+    config=config,
+    label="Return Infeed",
+    excluded_collision_pairs=detach_collision_pairs,
   )
+  # The standoff approach is planned before any contact, so it is retried too.
+  placement_tasks.append(seated_tasks[0])
+  if shift is not None and shift.max_tries > 1:
+    # A sample whose approach cannot be planned fails before the arm moves to
+    # it, so the next try simply draws a new sample.
+    tasks.append(
+      bt.Retry(
+        max_tries=shift.max_tries,
+        child=bt.Sequence(
+          name="Approach Shifted Return Placement", children=placement_tasks
+        ),
+        name="Retry Until Return Placement Is Reachable",
+      )
+    )
+  else:
+    tasks.extend(placement_tasks)
+  tasks.extend(seated_tasks[1:])
 
   exit_frames = [
     pregrasp_frame_name,

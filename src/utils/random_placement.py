@@ -17,8 +17,43 @@
 from typing import Any
 
 
+def save_unshifted_placement_frames(context: Any, params: Any) -> None:
+  """Saves the return frames as `<frame>_unshifted` siblings.
+
+  `randomize_placement_frame` samples around these saved poses, so repeated
+  samples (for example retries after an unreachable pose) do not add up.
+
+  Args:
+      context: SBL BT PythonScript execution context providing `object_world`.
+      params: Dynamic parameters protobuf with `parent_object`, `frame_name` and
+        optional `grasp_frame_name`.
+  """
+  world = context.object_world
+  parent_obj = getattr(
+    world, params.parent_object, getattr(world, "root", None)
+  )
+  names = [params.frame_name]
+  grasp_frame_name = getattr(params, "grasp_frame_name", None)
+  if grasp_frame_name and grasp_frame_name != params.frame_name:
+    names.append(grasp_frame_name)
+  for name in names:
+    pose = world.get_transform(parent_obj, getattr(parent_obj, name))
+    saved_name = name + "_unshifted"
+    if saved_name in parent_obj.frame_names:
+      world.update_transform(
+        node_a=parent_obj, node_b=getattr(parent_obj, saved_name), a_t_b=pose
+      )
+    else:
+      world.create_frame(
+        frame_name=saved_name, parent=parent_obj, parent_t_frame=pose
+      )
+
+
 def randomize_placement_frame(context: Any, params: Any) -> None:
   """Shifts the return frame to a random position within a bounding box centered at a fixed position.
+
+  Z and orientation come from the `<frame>_unshifted` frames written by
+  `save_unshifted_placement_frames`, so each call draws a fresh sample.
 
   Args:
       context: SBL BT PythonScript execution context providing `object_world`.
@@ -41,8 +76,10 @@ def randomize_placement_frame(context: Any, params: Any) -> None:
   parent_obj = getattr(world, parent_object, getattr(world, "root", None))
   frame_node = getattr(parent_obj, frame_name)
 
-  # Get current transform to preserve Z and orientation
-  parent_t_frame = world.get_transform(parent_obj, frame_node)
+  # Z and orientation of the frame before any shift.
+  parent_t_frame = world.get_transform(
+    parent_obj, getattr(parent_obj, frame_name + "_unshifted")
+  )
   pos = parent_t_frame.translation
   rot = parent_t_frame.rotation
 
@@ -80,7 +117,9 @@ def randomize_placement_frame(context: Any, params: Any) -> None:
   if grasp_frame_name and grasp_frame_name != frame_name:
     grasp_node = getattr(parent_obj, grasp_frame_name, None)
     if grasp_node is not None:
-      parent_t_grasp = world.get_transform(parent_obj, grasp_node)
+      parent_t_grasp = world.get_transform(
+        parent_obj, getattr(parent_obj, grasp_frame_name + "_unshifted")
+      )
       grasp_z = float(parent_t_grasp.translation[2])
       grasp_pose = data_types.Pose3(new_rot, [new_x, new_y, grasp_z])
       world.update_transform(

@@ -36,6 +36,7 @@ from src.utils.math_utils import (
 )
 from src.utils.random_placement import (
   randomize_placement_frame,
+  save_unshifted_placement_frames,
   update_mesh_return_frames,
 )
 from src.utils.script_utils import load_python_script
@@ -312,9 +313,9 @@ class DynamicFrameCalculatorTest(absltest.TestCase):
 
     def _get_transform(node_a: Any, node_b: Any) -> data_types.Pose3:
       del node_a
-      if node_b is mock_root.pre_grasp:
+      if node_b is mock_root.pre_grasp_unshifted:
         return pregrasp_initial
-      if node_b is mock_root.grasp:
+      if node_b is mock_root.grasp_unshifted:
         return grasp_initial
       raise AssertionError(f"Unexpected node_b: {node_b}")
 
@@ -449,6 +450,75 @@ class DynamicFrameCalculatorTest(absltest.TestCase):
     calculate_and_update_dynamic_frames(context, _LegacyParams())
 
     self.assertEqual(mock_world.create_frame.call_count, 2)
+
+
+class _FrameWorld:
+  """Stores frame poses on a single parent so scripts read what they wrote."""
+
+  def __init__(self, poses: dict[str, data_types.Pose3]) -> None:
+    self.poses = dict(poses)
+    self.root = mock.MagicMock()
+    self.root.frame_names = list(poses)
+    self.created: list[str] = []
+
+  def _name(self, node: Any) -> str:
+    return next(
+      n for n in self.root.frame_names if getattr(self.root, n) is node
+    )
+
+  def get_transform(self, node_a: Any, node_b: Any) -> data_types.Pose3:
+    del node_a
+    return self.poses[self._name(node_b)]
+
+  def update_transform(self, node_a: Any, node_b: Any, a_t_b: Any) -> None:
+    del node_a
+    self.poses[self._name(node_b)] = a_t_b
+
+  def create_frame(self, frame_name: str, parent: Any, parent_t_frame: Any):
+    del parent
+    self.created.append(frame_name)
+    self.root.frame_names.append(frame_name)
+    self.poses[frame_name] = parent_t_frame
+
+
+class ReturnPlacementRetryTest(absltest.TestCase):
+  def test_repeated_samples_stay_around_the_saved_frames(self) -> None:
+    """Retries resample around the saved pose instead of adding up shifts."""
+    base_rotation = data_types.Rotation3(
+      data_types.Quaternion([1.0, 0.0, 0.0, 0.0])
+    )
+    world = _FrameWorld(
+      {
+        "pre_grasp": data_types.Pose3(base_rotation, [0.3, -0.2, 1.13]),
+        "grasp": data_types.Pose3(base_rotation, [0.3, -0.2, 1.05]),
+      }
+    )
+    context = mock.Mock(object_world=world)
+    params = _make_params(
+      parent_object="root",
+      frame_name="pre_grasp",
+      return_center_x=0.4,
+      return_center_y=0.0,
+      return_bounds_x=0.02,
+      return_bounds_y=0.04,
+      return_bounds_rz_degrees=20.0,
+      grasp_frame_name="grasp",
+    )
+
+    for _ in range(2):  # A second return updates the saved frames in place.
+      save_unshifted_placement_frames(context, params)
+    self.assertEqual(world.created, ["pre_grasp_unshifted", "grasp_unshifted"])
+
+    for _ in range(20):
+      randomize_placement_frame(context, params)
+      for name, z in (("pre_grasp", 1.13), ("grasp", 1.05)):
+        pose = world.poses[name]
+        offset = base_rotation.inverse() * pose.rotation
+        angle = 2 * math.degrees(math.acos(min(1.0, abs(offset.quaternion.w))))
+        self.assertLessEqual(angle, 10.0 + 1e-6)
+        self.assertAlmostEqual(float(pose.translation[2]), z, places=6)
+        self.assertLessEqual(abs(float(pose.translation[0]) - 0.4), 0.01 + 1e-9)
+        self.assertLessEqual(abs(float(pose.translation[1])), 0.02 + 1e-9)
 
 
 class MeshReturnFramesTest(absltest.TestCase):

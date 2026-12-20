@@ -605,10 +605,14 @@ class BehaviorsTest(absltest.TestCase):
       tree = build_return_to_infeed_subtree(
         self.robot, self.gripper, self.config, grasp_planner=planner
       )
-    self.assertEqual(tree.children[0].name, "0. Shift Return Placement Frame")
+    self.assertEqual(
+      tree.children[0].name, "0. Save Unshifted Return Placement Frames"
+    )
+    placement = tree.children[1].child.children
+    self.assertEqual(placement[0].name, "0. Shift Return Placement Frame")
     self.assertIn(
       "update_mesh_return_frames(context, params)",
-      tree.children[1].proto.task.execute_code.python_code.function_body,
+      placement[1].proto.task.execute_code.python_code.function_body,
     )
     mesh_return = script_task.call_args.args
     self.assertEqual(mesh_return[1], "update_mesh_return_frames")
@@ -632,12 +636,31 @@ class BehaviorsTest(absltest.TestCase):
     )
 
     self.assertIsNotNone(return_subtree)
-    self.assertEqual(len(return_subtree.children), 7)
-    shift_node = return_subtree.children[0]
+    self.assertEqual(len(return_subtree.children), 6)
+    save_node, retry_node = return_subtree.children[:2]
+    self.assertEqual(
+      save_node.name, "0. Save Unshifted Return Placement Frames"
+    )
+    self.assertIn(
+      "save_unshifted_placement_frames(context, params)",
+      save_node.proto.task.execute_code.python_code.function_body,
+    )
+    # A sample without a plannable approach is redrawn, up to `max_tries`.
+    self.assertIsInstance(retry_node, bt.Retry)
+    self.assertEqual(retry_node.max_tries, 10)
+    shift_node, entry_node, standoff_node = retry_node.child.children
     self.assertEqual(shift_node.name, "0. Shift Return Placement Frame")
     self.assertIn(
       "randomize_placement_frame(context, params)",
       shift_node.proto.task.execute_code.python_code.function_body,
+    )
+    self.assertEqual(
+      entry_node.name,
+      "Blended Transit to Infeed Placement (transit -> pre_grasp)",
+    )
+    self.assertEqual(
+      standoff_node.name,
+      "Return Infeed: Linear Approach to Standoff (root/grasp)",
     )
     self.assertEqual(self.robot.build_move_blended_cartesian_task.call_count, 2)
     self.robot.build_detach_object_task.assert_called_once_with(
