@@ -220,10 +220,17 @@ class CycleConfig:
 
 @dataclasses.dataclass(frozen=True)
 class ReturnShiftConfig:
-  """Parameters for randomizing the placement position of the returned workpiece."""
+  """Parameters for randomizing the placement position of the returned workpiece.
+
+  The tool frame is placed around (`center_x`, `center_y`) with its X axis
+  turned to `center_rz_degrees` in the parent frame. Each `bounds_*` value is
+  the full width, so a draw lies within half of it on either side. Pick a yaw
+  that leaves the wrist room on both sides.
+  """
 
   center_x: float
   center_y: float
+  center_rz_degrees: float
   bounds_x: float
   bounds_y: float
   bounds_rz_degrees: float = 0.0

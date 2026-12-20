@@ -17,114 +17,59 @@
 from typing import Any
 
 
-def save_unshifted_placement_frames(context: Any, params: Any) -> None:
-  """Saves the return frames as `<frame>_unshifted` siblings.
-
-  `randomize_placement_frame` samples around these saved poses, so repeated
-  samples (for example retries after an unreachable pose) do not add up.
-
-  Args:
-      context: SBL BT PythonScript execution context providing `object_world`.
-      params: Dynamic parameters protobuf with `parent_object`, `frame_name` and
-        optional `grasp_frame_name`.
-  """
-  world = context.object_world
-  parent_obj = getattr(
-    world, params.parent_object, getattr(world, "root", None)
-  )
-  names = [params.frame_name]
-  grasp_frame_name = getattr(params, "grasp_frame_name", None)
-  if grasp_frame_name and grasp_frame_name != params.frame_name:
-    names.append(grasp_frame_name)
-  for name in names:
-    pose = world.get_transform(parent_obj, getattr(parent_obj, name))
-    saved_name = name + "_unshifted"
-    if saved_name in parent_obj.frame_names:
-      world.update_transform(
-        node_a=parent_obj, node_b=getattr(parent_obj, saved_name), a_t_b=pose
-      )
-    else:
-      world.create_frame(
-        frame_name=saved_name, parent=parent_obj, parent_t_frame=pose
-      )
-
-
 def randomize_placement_frame(context: Any, params: Any) -> None:
-  """Shifts the return frame to a random position within a bounding box centered at a fixed position.
+  """Moves the return frames to a random pose around the configured center.
 
-  Z and orientation come from the `<frame>_unshifted` frames written by
-  `save_unshifted_placement_frames`, so each call draws a fresh sample.
+  X, Y and the tool yaw are drawn around `return_center_x`, `return_center_y`
+  and `return_center_rz_degrees`. Only Z and the tilt come from the current
+  frame, so a draw never builds on an earlier return or retry, and the wrist
+  stays near the yaw chosen for the cell.
 
   Args:
       context: SBL BT PythonScript execution context providing `object_world`.
       params: Dynamic parameters protobuf containing shift configuration.
   """
-  parent_object = params.parent_object
-  frame_name = params.frame_name
-  return_center_x = params.return_center_x
-  return_center_y = params.return_center_y
-  return_bounds_x = params.return_bounds_x
-  return_bounds_y = params.return_bounds_y
-  return_bounds_rz_degrees = params.return_bounds_rz_degrees
-  grasp_frame_name = getattr(params, "grasp_frame_name", None)
   import math
   import random
 
   from intrinsic.math.python import data_types
 
+  def draw(bound: float) -> float:
+    # The largest of five samples, so placements spread toward the bounds.
+    half = bound / 2.0
+    return max([random.uniform(-half, half) for _ in range(5)], key=abs)
+
   world = context.object_world
-  parent_obj = getattr(world, parent_object, getattr(world, "root", None))
-  frame_node = getattr(parent_obj, frame_name)
-
-  # Z and orientation of the frame before any shift.
-  parent_t_frame = world.get_transform(
-    parent_obj, getattr(parent_obj, frame_name + "_unshifted")
+  parent_obj = getattr(
+    world, params.parent_object, getattr(world, "root", None)
   )
-  pos = parent_t_frame.translation
-  rot = parent_t_frame.rotation
-
-  # Calculate random offsets within bounds
-  half_bound_x = return_bounds_x / 2.0
-  half_bound_y = return_bounds_y / 2.0
-
-  shift_x = max(
-    [random.uniform(-half_bound_x, half_bound_x) for _ in range(5)], key=abs
-  )
-  shift_y = max(
-    [random.uniform(-half_bound_y, half_bound_y) for _ in range(5)], key=abs
+  x = params.return_center_x + draw(params.return_bounds_x)
+  y = params.return_center_y + draw(params.return_bounds_y)
+  yaw = math.radians(
+    params.return_center_rz_degrees + draw(params.return_bounds_rz_degrees)
   )
 
-  # Apply random shift to the fixed center position
-  new_x = return_center_x + shift_x
-  new_y = return_center_y + shift_y
-  new_z = float(pos[2])
-
-  # Calculate random rotation around Z-axis
-  half_bound_rz = return_bounds_rz_degrees / 2.0
-  shift_rz_degrees = max(
-    [random.uniform(-half_bound_rz, half_bound_rz) for _ in range(5)], key=abs
+  frame_node = getattr(parent_obj, params.frame_name)
+  frame = world.get_transform(parent_obj, frame_node)
+  tool_x = frame.matrix4x4()[:3, 0]
+  rot = (
+    data_types.Rotation3.from_euler_angles(
+      rpy_radians=[0, 0, yaw - math.atan2(tool_x[1], tool_x[0])]
+    )
+    * frame.rotation
   )
-  shift_rz_radians = math.radians(shift_rz_degrees)
-
-  shift_rotation = data_types.Rotation3.from_euler_angles(
-    rpy_radians=[0, 0, shift_rz_radians]
-  )
-
-  new_rot = shift_rotation * rot
-  new_pose = data_types.Pose3(new_rot, [new_x, new_y, new_z])
-  world.update_transform(node_a=parent_obj, node_b=frame_node, a_t_b=new_pose)
-
-  if grasp_frame_name and grasp_frame_name != frame_name:
+  nodes = [(frame_node, frame)]
+  grasp_frame_name = getattr(params, "grasp_frame_name", None)
+  if grasp_frame_name and grasp_frame_name != params.frame_name:
     grasp_node = getattr(parent_obj, grasp_frame_name, None)
     if grasp_node is not None:
-      parent_t_grasp = world.get_transform(
-        parent_obj, getattr(parent_obj, grasp_frame_name + "_unshifted")
-      )
-      grasp_z = float(parent_t_grasp.translation[2])
-      grasp_pose = data_types.Pose3(new_rot, [new_x, new_y, grasp_z])
-      world.update_transform(
-        node_a=parent_obj, node_b=grasp_node, a_t_b=grasp_pose
-      )
+      nodes.append((grasp_node, world.get_transform(parent_obj, grasp_node)))
+  for node, pose in nodes:
+    world.update_transform(
+      node_a=parent_obj,
+      node_b=node,
+      a_t_b=data_types.Pose3(rot, [x, y, float(pose.translation[2])]),
+    )
 
 
 def update_mesh_return_frames(context: Any, params: Any) -> None:

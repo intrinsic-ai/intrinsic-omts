@@ -72,7 +72,7 @@ def build_return_to_infeed_subtree(
   """Builds the Behavior Tree subtree for returning the finished part to infeed.
 
   Sequence:
-  1. Calculate random XY shift for placement position based on config.
+  1. Draw a random placement (XY and tool yaw) around the configured center.
      For mesh planners (no contact touchdown at pick), then solve
      `<grasp>_return` / `<pregrasp>_return` tool targets that place the part
      at its saved infeed pose given its current pose in the gripper, and
@@ -126,19 +126,6 @@ def build_return_to_infeed_subtree(
 
   shift = config.cycle.return_shift
   if shift is not None:
-    frame_fields = [
-      ("string", "parent_object", parent_object),
-      ("string", "frame_name", pregrasp_frame_name),
-      ("string", "grasp_frame_name", grasp_frame_name),
-    ]
-    tasks.append(
-      bt.Task(
-        name="0. Save Unshifted Return Placement Frames",
-        action=_python_script_task(
-          robot, "save_unshifted_placement_frames", frame_fields
-        ),
-      )
-    )
     placement_tasks.append(
       bt.Task(
         name="0. Shift Return Placement Frame",
@@ -150,6 +137,7 @@ def build_return_to_infeed_subtree(
             ("string", "frame_name", pregrasp_frame_name),
             ("float", "return_center_x", shift.center_x),
             ("float", "return_center_y", shift.center_y),
+            ("float", "return_center_rz_degrees", shift.center_rz_degrees),
             ("float", "return_bounds_x", shift.bounds_x),
             ("float", "return_bounds_y", shift.bounds_y),
             ("float", "return_bounds_rz_degrees", shift.bounds_rz_degrees),

@@ -608,10 +608,7 @@ class BehaviorsTest(absltest.TestCase):
       tree = build_return_to_infeed_subtree(
         self.robot, self.gripper, self.config, grasp_planner=planner
       )
-    self.assertEqual(
-      tree.children[0].name, "0. Save Unshifted Return Placement Frames"
-    )
-    placement = tree.children[1].child.children
+    placement = tree.children[0].child.children
     self.assertEqual(placement[0].name, "0. Shift Return Placement Frame")
     self.assertIn(
       "update_mesh_return_frames(context, params)",
@@ -639,17 +636,8 @@ class BehaviorsTest(absltest.TestCase):
     )
 
     self.assertIsNotNone(return_subtree)
-    self.assertEqual(len(return_subtree.children), 8)
-    save_node, retry_node, entry_node, standoff_node = return_subtree.children[
-      :4
-    ]
-    self.assertEqual(
-      save_node.name, "0. Save Unshifted Return Placement Frames"
-    )
-    self.assertIn(
-      "save_unshifted_placement_frames(context, params)",
-      save_node.proto.task.execute_code.python_code.function_body,
-    )
+    self.assertEqual(len(return_subtree.children), 7)
+    retry_node, entry_node, standoff_node = return_subtree.children[:3]
     # A placement whose approach cannot be planned is redrawn, up to
     # `max_tries` times. The arm only moves after the retry.
     self.assertIsInstance(retry_node, bt.Retry)

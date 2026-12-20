@@ -336,7 +336,7 @@ Locate the `cycle:` section near the bottom (lines 67–84) and modify **two par
 | `machining_timeout_seconds` | `2.0` | `1.0` – `6.0` | How long the CNC stays closed during simulated machining |
 | `return_shift.center_x` | `0.45` | `0.38` – `0.48` | Table X center (meters) where the finished part is placed |
 | `return_shift.center_y` | `0.0` | `-0.10` – `0.10` | Table Y center (meters) where the finished part is placed |
-| `return_shift.bounds_rz_degrees` | `40.0` | `0.0` – `60.0` | Random yaw rotation range on return (`0.0` = no rotation) |
+| `return_shift.bounds_rz_degrees` | `40.0` | `0.0` – `60.0` | Random yaw range on return around `center_rz_degrees` (`0.0` = always that yaw) |
 
 **Predict -> Run -> Observe**:
 - Before running, predict where on the infeed table the part will be placed and how long the CNC door will remain closed.

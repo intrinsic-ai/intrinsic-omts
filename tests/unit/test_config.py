@@ -431,7 +431,14 @@ class GraspConfigTest(absltest.TestCase):
         self.subTest(max_tries=max_tries),
         self.assertRaisesRegex(ValueError, "max_tries"),
       ):
-        ReturnShiftConfig(0.25, 0.2, 0.1, 0.1, max_tries=max_tries)
+        ReturnShiftConfig(
+          center_x=0.25,
+          center_y=0.2,
+          center_rz_degrees=180.0,
+          bounds_x=0.1,
+          bounds_y=0.1,
+          max_tries=max_tries,
+        )
 
   def test_rejects_a_negative_contact_edge_margin(self):
     with self.assertRaisesRegex(
