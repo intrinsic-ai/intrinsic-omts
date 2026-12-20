@@ -6,7 +6,14 @@
         <geometry><mesh><uri>banana_scanned.glb</uri></mesh></geometry>
       </visual>
       <collision name="banana_scanned_collision">
-        <geometry><mesh><uri>banana_scanned.glb</uri></mesh></geometry>
+        <geometry>
+          <mesh optimization="convex_decomposition">
+            <uri>banana_scanned.glb</uri>
+            <convex_decomposition>
+              <voxel_resolution>8000000</voxel_resolution>
+            </convex_decomposition>
+          </mesh>
+        </geometry>
       </collision>
     </link>
   </model>
