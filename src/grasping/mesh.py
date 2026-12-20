@@ -74,6 +74,9 @@ def read_glb(path, max_triangles=MAX_TRIANGLES):
   def read(index, dtype, width):
     accessor = gltf["accessors"][index]
     view = gltf["bufferViews"][accessor["bufferView"]]
+    item_size = np.dtype(dtype).itemsize * width
+    if view.get("byteStride", item_size) != item_size:
+      raise ValueError("Interleaved vertex data is not supported.")
     start = view.get("byteOffset", 0) + accessor.get("byteOffset", 0)
     values = np.frombuffer(binary, dtype, accessor["count"] * width, start)
     return values.reshape(-1, width)
@@ -89,6 +92,16 @@ def read_glb(path, max_triangles=MAX_TRIANGLES):
   ]
   triangles = read(primitive["indices"], index_type, 1).reshape(-1, 3)
   return validate_mesh(vertices, triangles, max_triangles)
+
+
+def volume_centroid(corners):
+  """Returns the centroid of the solid inside a closed mesh's triangles."""
+  # Sum over the tetrahedra between each triangle and a point near the part,
+  # which keeps the volumes small compared with the distance to the origin.
+  origin = corners[0, 0]
+  a, b, c = np.moveaxis(corners - origin, 1, 0)
+  volumes = np.einsum("ij,ij->i", a, np.cross(b, c))
+  return origin + volumes @ (a + b + c) / (4 * volumes.sum())
 
 
 def ray_hits(origins, directions, corners):

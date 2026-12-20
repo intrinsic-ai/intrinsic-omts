@@ -95,7 +95,8 @@ class TopDownGraspsTest(absltest.TestCase):
       # Narrower than the 10 mm span that must stay on the face.
       ((-0.020, -0.004, -0.015), (0.040, 0.008, 0.030)),
       ((0.070, -0.025, -0.015), (0.040, 0.050, 0.030)),
-      ((-0.093, -0.003, -0.015), (0.006, 0.006, 0.030)),
+      # Too thin to grasp; it balances the wide box, so the centroid is at x = 0.
+      ((-5 / 9 - 0.009, -0.009, -0.015), (0.018, 0.018, 0.030)),
     )
     gripper = candidates.GripperModel(
       0.020, 0.060, 0.022, pad_width_m=0.020, pad_overhang_m=0.005
@@ -416,6 +417,39 @@ class TopDownGraspsTest(absltest.TestCase):
     self.assertEqual(len(first), len(second))
     for a, b in zip(first, second, strict=True):
       np.testing.assert_array_equal(a.grasp, b.grasp)
+
+  def test_triangle_density_does_not_move_the_preferred_center(self):
+    # Splitting one end face into many triangles leaves the part unchanged.
+    vertices, triangles = _centered_box((0.04, 0.10, 0.03))
+    on_end = (vertices[triangles][..., 1] > 0.0499).all(axis=1)
+    corners = vertices[triangles[on_end]]
+    for _ in range(4):
+      a, b, c = np.moveaxis(corners, 1, 0)
+      middle = (a + b + c) / 3
+      corners = np.concatenate(
+        [
+          np.stack(t, 1)
+          for t in ((a, b, middle), (b, c, middle), (c, a, middle))
+        ]
+      )
+    dense = np.concatenate([vertices[triangles[~on_end]], corners])
+
+    np.testing.assert_allclose(
+      mesh_lib.volume_centroid(dense + 0.5), [0.5, 0.5, 0.5], atol=1e-9
+    )
+
+  def test_half_turn_duplicates_are_dropped(self):
+    # The jaw axis is perpendicular to the preferred one, so either sign of it
+    # is equally good; both describe the same grasp with the jaws swapped.
+    found = candidates.top_down_grasps(
+      *_centered_box((0.1, 0.04, 0.03)), np.eye(4), _GRIPPER
+    )
+
+    self.assertNotEmpty(found)
+    centers = {
+      tuple(np.round(c.grasp[:3, 3] / 0.002).astype(int)) for c in found
+    }
+    self.assertLen(centers, len(found))
 
 
 class ValidateMeshTest(absltest.TestCase):

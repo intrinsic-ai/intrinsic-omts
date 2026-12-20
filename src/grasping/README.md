@@ -26,7 +26,7 @@ runs the [`antipodal_mesh_plan_grasp`](../skills/antipodal_mesh_plan_grasp/) ski
    contact there. Grasps with all four
    ends supported come first; partially supported grasps follow only as a
    fallback, most supported ends first. Within each group, candidates closest
-   to the part's center (centroid horizontally, mid-height vertically) come
+   to the part's center (volume centroid, at mid-height) come
    first, then those whose normals oppose each other most directly. Setting
    `pad_width_m` to 0 in the gripper catalogue disables the pad checks.
 2. Checks candidates in that order with Core's motion planner: collision-checked
@@ -175,7 +175,7 @@ Set both variables once, then run the steps below in the same shell.
   welds the part to a finger when it closes while touching it, and holds
   nothing otherwise. A simulated lift shows that the fingers reached the
   part, not that the grasp would hold.
-- In the Lab BB-01 simulation the table's collision surface is 22 mm below the
+- In the Lab BB-01 simulation the table's collision surface is 1.4 mm below the
   visible table, so parts rest slightly sunk into it; and Gazebo pads mesh
   colliders when it decomposes them into convex pieces, so the fingers stop
   short of curved parts (about 2.6 mm per side on the banana).

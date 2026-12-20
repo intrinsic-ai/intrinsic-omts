@@ -51,8 +51,8 @@ class SearchParams:
     pad_contact_tolerance_m: Gap at which a pad end still touches.
     pad_edge_approach_clearance_m: Room required past the finger body at the
       pad edges.
-    dedup_position_m: Grasps closer than this, and within `dedup_yaw_deg`,
-      count as one.
+    dedup_position_m: Grid step for grasp centers. Grasps that round to the
+      same center and yaw step count as one.
     dedup_yaw_deg: Yaw step used to tell grasps apart.
   """
 

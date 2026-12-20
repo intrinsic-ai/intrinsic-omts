@@ -80,7 +80,7 @@ def top_down_grasps(
   """Returns grasp candidates in the world frame, best first.
 
   Grasps rank by the number of supported pad ends, then proximity to the
-  part's center (its horizontal centroid and vertical mid-height), then
+  part's center (its volume centroid at vertical mid-height), then
   opposing contact normals.
 
   Args:
@@ -117,7 +117,7 @@ def top_down_grasps(
     return []
   points, inward, width = samples.points, samples.inward, samples.width
 
-  center = corners.reshape(-1, 3).mean(axis=0)
+  center = mesh.volume_centroid(corners)
   center[2] = (samples.bottom + samples.top) / 2
   centers = points + inward * width[:, None] / 2
   offset = np.linalg.norm(centers - center, axis=1)
@@ -135,8 +135,9 @@ def top_down_grasps(
     yaw_deg = np.degrees(np.arctan2(axis[1], axis[0]))
     key = (
       *np.round(centers[i] / search.dedup_position_m).astype(int),
+      # A half-turn only swaps the jaws, so it is the same grasp.
       round(yaw_deg / search.dedup_yaw_deg)
-      % max(1, round(360 / search.dedup_yaw_deg)),
+      % max(1, round(180 / search.dedup_yaw_deg)),
     )
     if key in seen:
       continue
