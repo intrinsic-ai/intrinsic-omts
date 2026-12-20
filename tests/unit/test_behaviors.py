@@ -108,6 +108,9 @@ class BehaviorsTest(absltest.TestCase):
     self.robot.build_move_relative_cartesian_task.side_effect = (
       _make_mock_node_builder("Move Relative")
     )
+    self.robot.build_preplan_task.side_effect = _make_mock_node_builder(
+      "Plan Moves"
+    )
     self.robot.build_move_to_contact_task.side_effect = _make_mock_node_builder(
       "Move Contact"
     )
@@ -636,8 +639,10 @@ class BehaviorsTest(absltest.TestCase):
     )
 
     self.assertIsNotNone(return_subtree)
-    self.assertEqual(len(return_subtree.children), 6)
-    save_node, retry_node = return_subtree.children[:2]
+    self.assertEqual(len(return_subtree.children), 8)
+    save_node, retry_node, entry_node, standoff_node = return_subtree.children[
+      :4
+    ]
     self.assertEqual(
       save_node.name, "0. Save Unshifted Return Placement Frames"
     )
@@ -645,10 +650,15 @@ class BehaviorsTest(absltest.TestCase):
       "save_unshifted_placement_frames(context, params)",
       save_node.proto.task.execute_code.python_code.function_body,
     )
-    # A sample without a plannable approach is redrawn, up to `max_tries`.
+    # A placement whose approach cannot be planned is redrawn, up to
+    # `max_tries` times. The arm only moves after the retry.
     self.assertIsInstance(retry_node, bt.Retry)
     self.assertEqual(retry_node.max_tries, 10)
-    shift_node, entry_node, standoff_node = retry_node.child.children
+    shift_node, plan_node = retry_node.child.children
+    self.assertEqual(plan_node.name, "Plan Return Placement Approach")
+    self.robot.build_preplan_task.assert_called_once_with(
+      [entry_node, standoff_node], name="Plan Return Placement Approach"
+    )
     self.assertEqual(shift_node.name, "0. Shift Return Placement Frame")
     self.assertIn(
       "randomize_placement_frame(context, params)",
@@ -1210,6 +1220,11 @@ _INTRINSIC_CORE_SKILL_SPECS: dict[
       "world_service": ["intrinsic_proto.world.ObjectWorldService"],
     },
   ),
+  "ai.intrinsic.preplan_motion": (
+    "PreplanMotionParams",
+    "Empty",
+    {"robot": ["Icon2PositionPart"]},
+  ),
   "ai.intrinsic.move_to_contact": (
     "MoveToContactParams",
     "MoveToContactResult",
@@ -1669,6 +1684,40 @@ class HermeticSolutionAndBehaviorTreeContractTest(absltest.TestCase):
           self.assertIn(
             "estimates[0].root_t_target.", assignment_map[pose_field]
           )
+
+  def test_tier1_return_plans_the_moves_it_then_executes(self) -> None:
+    for config_path in (
+      "configs/omts/app_config.yaml",
+      "configs/lab_bb_01/app_config.yaml",
+    ):
+      with self.subTest(config_path=config_path):
+        _, bt_proto = self._build_real_tree_for_config(config_path)
+        calls = [
+          node.task.call_behavior
+          for node in _iter_tree_nodes(bt_proto.root)
+          if node.HasField("task") and node.task.HasField("call_behavior")
+        ]
+        (index,) = [
+          i
+          for i, call in enumerate(calls)
+          if call.skill_id == "ai.intrinsic.preplan_motion"
+        ]
+        skills = self.skill_infos["ai.intrinsic.preplan_motion"]
+        planned = skills.create_param_message()
+        self.assertTrue(calls[index].parameters.Unpack(planned))
+        executed = []
+        for call in calls[index + 1 : index + 3]:
+          params = self.skill_infos[call.skill_id].create_param_message()
+          self.assertTrue(call.parameters.Unpack(params))
+          self.assertNotEmpty(params.motion_segments)
+          executed.append(params.SerializeToString(deterministic=True))
+        self.assertEqual(
+          [
+            skill.move_robot.SerializeToString(deterministic=True)
+            for skill in planned.skills
+          ],
+          executed,
+        )
 
   def test_tier1_proto_builder_handles_field_metadata_options_and_maps(
     self,

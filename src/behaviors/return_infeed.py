@@ -77,15 +77,14 @@ def build_return_to_infeed_subtree(
      `<grasp>_return` / `<pregrasp>_return` tool targets that place the part
      at its saved infeed pose given its current pose in the gripper, and
      use the plain cycle standoff (no 15 mm pick-retract compensation).
+     With a shift, steps 2 and 3 up to the standoff are then planned without
+     moving the arm. If that fails (for example no IK solution within the
+     joint limits), a new shift is drawn, up to `return_shift.max_tries` times.
   2. Approach infeed `pregrasp_frame` (`ANY`), blending through `transit_frame`
      if configured.
   3. Approach `grasp_frame` standoff (`LINEAR`) and perform compliant touchdown
      along tool +Z (`create_seated_approach_tasks` with
      `config.return_touchdown`) to place finished part on table surface.
-     With a return shift, steps 1 to the standoff approach run in a `bt.Retry`
-     (`return_shift.max_tries`). The XY shift samples around the frames saved
-     before the retry, so an unreachable sample (no IK solution within the
-     joint limits) is replaced by a fresh one before the arm moves to it.
   4. Open gripper to release part and detach workpiece entity from gripper in
      the belief world.
   5. Blended retract (`[pregrasp_frame, view_frame]`, `["LINEAR", "ANY"]`) with
@@ -122,8 +121,7 @@ def build_return_to_infeed_subtree(
     )
 
   tasks: list[bt.Node] = []
-  # Tasks that choose the placement and approach it. With a return shift they
-  # are retried with a fresh sample until the approach can be planned.
+  # Tasks that choose the placement; none of them moves the arm.
   placement_tasks: list[bt.Node] = []
 
   shift = config.cycle.return_shift
@@ -198,25 +196,20 @@ def build_return_to_infeed_subtree(
   entry_frames = [pregrasp_frame_name]
   if transit_frame_name:
     entry_frames.insert(0, transit_frame_name)
-  placement_tasks.append(
-    create_move_through_frames_task(
-      robot=robot,
-      frame_names=entry_frames,
-      parent_object=parent_object,
-      config=config,
-      motion_type="ANY",
-      excluded_collision_pairs=detach_collision_pairs,
-      task_name=(
-        f"Blended Transit to Infeed Placement ({' -> '.join(entry_frames)})"
-        if len(entry_frames) > 1
-        else (
-          f"Approach Infeed Placement ({parent_object}/{pregrasp_frame_name})"
-        )
-      ),
-    )
+  entry_task = create_move_through_frames_task(
+    robot=robot,
+    frame_names=entry_frames,
+    parent_object=parent_object,
+    config=config,
+    motion_type="ANY",
+    excluded_collision_pairs=detach_collision_pairs,
+    task_name=(
+      f"Blended Transit to Infeed Placement ({' -> '.join(entry_frames)})"
+      if len(entry_frames) > 1
+      else f"Approach Infeed Placement ({parent_object}/{pregrasp_frame_name})"
+    ),
   )
-
-  seated_tasks = create_seated_approach_tasks(
+  standoff_task, *touchdown_tasks = create_seated_approach_tasks(
     robot=robot,
     frame_name=grasp_frame_name,
     parent_object=parent_object,
@@ -225,23 +218,26 @@ def build_return_to_infeed_subtree(
     label="Return Infeed",
     excluded_collision_pairs=detach_collision_pairs,
   )
-  # The standoff approach is planned before any contact, so it is retried too.
-  placement_tasks.append(seated_tasks[0])
-  if shift is not None and shift.max_tries > 1:
-    # A sample whose approach cannot be planned fails before the arm moves to
-    # it, so the next try simply draws a new sample.
+  if shift is None:
+    tasks.extend(placement_tasks)
+  else:
+    # Only planning is retried, so a motion that fails while the arm moves
+    # still stops the cycle instead of sending the arm to another placement.
+    placement_tasks.append(
+      robot.build_preplan_task(
+        [entry_task, standoff_task], name="Plan Return Placement Approach"
+      )
+    )
     tasks.append(
       bt.Retry(
         max_tries=shift.max_tries,
         child=bt.Sequence(
-          name="Approach Shifted Return Placement", children=placement_tasks
+          name="Choose Return Placement", children=placement_tasks
         ),
         name="Retry Until Return Placement Is Reachable",
       )
     )
-  else:
-    tasks.extend(placement_tasks)
-  tasks.extend(seated_tasks[1:])
+  tasks.extend([entry_task, standoff_task, *touchdown_tasks])
 
   exit_frames = [
     pregrasp_frame_name,
