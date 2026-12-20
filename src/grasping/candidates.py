@@ -124,6 +124,7 @@ def top_down_grasps(
   order = np.lexsort((-samples.opposing, offset))
   preferred = np.asarray(preferred_jaw_axis, dtype=float)
   down = np.array([0.0, 0.0, -1.0])
+  yaw_bins = max(1, round(180 / search.dedup_yaw_deg))
 
   candidates, seen = [], set()
   partial = {}
@@ -132,12 +133,11 @@ def top_down_grasps(
     axis /= np.linalg.norm(axis)
     if axis @ preferred < 0:
       axis = -axis
-    yaw_deg = np.degrees(np.arctan2(axis[1], axis[0]))
+    # A half-turn only swaps the jaws, so it is the same grasp.
+    yaw_deg = np.degrees(np.arctan2(axis[1], axis[0])) % 180
     key = (
       *np.round(centers[i] / search.dedup_position_m).astype(int),
-      # A half-turn only swaps the jaws, so it is the same grasp.
-      round(yaw_deg / search.dedup_yaw_deg)
-      % max(1, round(180 / search.dedup_yaw_deg)),
+      round(yaw_deg * yaw_bins / 180) % yaw_bins,
     )
     if key in seen:
       continue

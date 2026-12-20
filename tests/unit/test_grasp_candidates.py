@@ -441,15 +441,20 @@ class TopDownGraspsTest(absltest.TestCase):
   def test_half_turn_duplicates_are_dropped(self):
     # The jaw axis is perpendicular to the preferred one, so either sign of it
     # is equally good; both describe the same grasp with the jaws swapped.
-    found = candidates.top_down_grasps(
-      *_centered_box((0.1, 0.04, 0.03)), np.eye(4), _GRIPPER
-    )
+    for dedup_yaw_deg in (10.0, 12.0, 14.0, 40.0):
+      with self.subTest(dedup_yaw_deg=dedup_yaw_deg):
+        found = candidates.top_down_grasps(
+          *_centered_box((0.1, 0.04, 0.03)),
+          np.eye(4),
+          _GRIPPER,
+          search=candidates.SearchParams(dedup_yaw_deg=dedup_yaw_deg),
+        )
 
-    self.assertNotEmpty(found)
-    centers = {
-      tuple(np.round(c.grasp[:3, 3] / 0.002).astype(int)) for c in found
-    }
-    self.assertLen(centers, len(found))
+        self.assertNotEmpty(found)
+        centers = {
+          tuple(np.round(c.grasp[:3, 3] / 0.002).astype(int)) for c in found
+        }
+        self.assertLen(centers, len(found))
 
 
 class ValidateMeshTest(absltest.TestCase):
