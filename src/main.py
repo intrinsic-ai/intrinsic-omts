@@ -25,10 +25,15 @@ from src.core.infeed import (
   InfeedMode,
   PerceptionInfeedStrategy,
 )
-from src.core.types import GraspPlannerType, SimulationMode
+from src.core.types import (
+  GraspPlannerType,
+  MotionPlannerType,
+  SimulationMode,
+)
 from src.hardware.grasp_planners import create_grasp_planner
 from src.hardware.gripper import DioGripper, GripperInterface, RobotiqGripper
 from src.hardware.machine import DioCncMachine
+from src.hardware.motion_backends import create_motion_backend
 from src.hardware.robot import Robot
 from src.hardware.vision import OrbbecVision
 from src.utils.execution_utils import to_executive_simulation_mode
@@ -61,6 +66,13 @@ _GRASP_PLANNER = flags.DEFINE_enum_class(
   "Optional override for the grasp planner backend, taking precedence over "
   "the 'grasp' section of the cell config.",
 )
+_MOTION_PLANNER = flags.DEFINE_enum_class(
+  "motion_planner",
+  None,
+  MotionPlannerType,
+  "Optional override for the motion planner backend ('intrinsic' or "
+  "'moveit'), taking precedence over the 'motion' section of the cell config.",
+)
 
 _WORKPIECE = flags.DEFINE_string(
   "workpiece",
@@ -77,6 +89,7 @@ def run_machine_tending_pipeline(
   simulation_mode: SimulationMode | None = None,
   num_cycles_override: int | None = None,
   grasp_planner_override: GraspPlannerType | None = None,
+  motion_planner_override: MotionPlannerType | None = None,
 ) -> None:
   """Connects to the solution deployment and executes the machine tending BT.
 
@@ -88,6 +101,8 @@ def run_machine_tending_pipeline(
         >1 = finite bt.Loop, <=0 = continuous bt.Loop).
       grasp_planner_override: Optional grasp planner backend override, taking
         precedence over `config.grasp`.
+      motion_planner_override: Optional motion planner backend override, taking
+        precedence over `config.motion`.
   """
   logging.info(
     "Connecting to Intrinsic solution at %s (cell: %s)...",
@@ -108,9 +123,21 @@ def run_machine_tending_pipeline(
       config=config.gripper,
     )
 
+  motion_planner_type = (
+    motion_planner_override
+    if motion_planner_override is not None
+    else config.motion.planner_type
+  )
+  motion_backend = create_motion_backend(
+    planner_type=motion_planner_type,
+    solution=solution,
+    robot_config=config.robot,
+    motion_config=config.motion,
+  )
   robot = Robot(
     solution=solution,
     config=config.robot,
+    motion_backend=motion_backend,
   )
   machine = (
     DioCncMachine(
@@ -168,9 +195,11 @@ def run_machine_tending_pipeline(
     else config.cycle.num_cycles
   )
   logging.info(
-    "Executing machine tending Behavior Tree (cycles=%d, grasp_planner=%s)...",
+    "Executing machine tending Behavior Tree (cycles=%d, "
+    "grasp_planner=%s, motion_planner=%s)...",
     num_cycles,
     planner_type.value,
+    motion_planner_type.value,
   )
   solution.executive.run(tree, simulation_mode=exec_sim_mode)
 
@@ -195,6 +224,7 @@ def main(argv: Sequence[str]) -> None:
     simulation_mode=_SIMULATION_MODE.value,
     num_cycles_override=_NUM_CYCLES.value,
     grasp_planner_override=_GRASP_PLANNER.value,
+    motion_planner_override=_MOTION_PLANNER.value,
   )
 
 

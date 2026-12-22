@@ -20,9 +20,12 @@ from typing import Any, TypeVar
 
 import yaml
 
-from src.core.types import GraspPlannerType, Touchdown
+from src.core.types import GraspPlannerType, MotionPlannerType, Touchdown
 
 _T = TypeVar("_T")
+
+
+# == Hardware Configuration ====================================================
 
 
 @dataclasses.dataclass(frozen=True)
@@ -150,6 +153,9 @@ class VisionConfig:
   pose_in_root_frame: bool = False
 
 
+# == Workcell Frames and Cycle Configuration ===================================
+
+
 @dataclasses.dataclass(frozen=True)
 class FramesConfig:
   """World transform frame names used across machine tending motions.
@@ -222,6 +228,8 @@ class ReturnShiftConfig:
   bounds_y: float
   bounds_rz_degrees: float = 0.0
 
+
+# == Grasp and Motion Planner Configuration ====================================
 
 # Catalogue of parallel-jaw grippers, relative to the working directory like
 # the default `--config`.
@@ -363,6 +371,82 @@ class GraspConfig:
 
 
 @dataclasses.dataclass(frozen=True)
+class MotionConfig:
+  """Selects and tunes the motion planning backend for robot arm moves.
+
+  Only `planner` is meaningful for the built-in `'intrinsic'` backend. The
+  remaining fields tune the MoveIt two-stage backend and are ignored otherwise.
+
+  Attributes:
+      planner: Motion planner backend (`'intrinsic'` or `'moveit'`).
+      moveit_group_name: MoveIt planning group for the robot arm.
+      moveit_tool_frame_name: MoveIt SRDF link used as the moving TCP.
+      moveit_timeout_ms: Motion planning timeout in milliseconds.
+      moveit_retry_attempts: Maximum plan-and-execute attempts in `bt.Retry`.
+      blending_radius_rad: Corner blending radius in radians passed to
+        `execute_geometric_trajectory`.
+      enable_collision_validation: Whether `execute_geometric_trajectory` checks
+        collisions on the trajectory against Object World. Required to stay
+        `True` for MoveIt motion planning.
+      moveit_settle_seconds: Optional dwell before MoveIt planning. Defaults to
+        `0.0` because `moveit_planning_service` reads `ObjectWorld` per request.
+  """
+
+  planner: str = MotionPlannerType.INTRINSIC.value
+  moveit_group_name: str = "ur_manipulator"
+  moveit_tool_frame_name: str = "hande_tcp"
+  moveit_timeout_ms: float = 15000.0
+  moveit_retry_attempts: int = 2
+  blending_radius_rad: float = 0.05
+  enable_collision_validation: bool = True
+  moveit_settle_seconds: float = 0.0
+
+  def __post_init__(self) -> None:
+    valid = sorted(member.value for member in MotionPlannerType)
+    if self.planner not in valid:
+      raise ValueError(
+        f"Unsupported motion planner '{self.planner}' in section 'motion'. "
+        f"Expected one of {valid}."
+      )
+    if not self.moveit_group_name.strip():
+      raise ValueError("moveit_group_name must not be empty.")
+    if not self.moveit_tool_frame_name.strip():
+      raise ValueError("moveit_tool_frame_name must not be empty.")
+    if self.moveit_timeout_ms <= 0.0:
+      raise ValueError(
+        f"moveit_timeout_ms must be positive, got {self.moveit_timeout_ms}."
+      )
+    if self.moveit_retry_attempts < 1:
+      raise ValueError(
+        "moveit_retry_attempts must be at least 1, got "
+        f"{self.moveit_retry_attempts}."
+      )
+    if self.blending_radius_rad < 0.0:
+      raise ValueError(
+        "blending_radius_rad must not be negative, got "
+        f"{self.blending_radius_rad}."
+      )
+    if not self.enable_collision_validation:
+      raise ValueError(
+        "enable_collision_validation must be True for MoveIt motion planning "
+        "so ObjectWorld validates the full 64 mm FT spacer and gripper geometry."
+      )
+    if self.moveit_settle_seconds < 0.0:
+      raise ValueError(
+        "moveit_settle_seconds must not be negative, got "
+        f"{self.moveit_settle_seconds}."
+      )
+
+  @property
+  def planner_type(self) -> MotionPlannerType:
+    """Returns `planner` as its enum member."""
+    return MotionPlannerType(self.planner)
+
+
+# == Top-Level Configuration and Loader ========================================
+
+
+@dataclasses.dataclass(frozen=True)
 class AppConfig:
   """Top-level configuration for a machine tending cell deployment.
 
@@ -376,6 +460,8 @@ class AppConfig:
       machine: Optional CNC enclosure, vise, and handshake configuration.
       grasp: Grasp planner selection. Defaults to the built-in cuboid-center
         planner when the section is omitted.
+      motion: Motion planner selection. Defaults to the built-in Intrinsic
+        planner when the section is omitted.
   """
 
   cell_name: str
@@ -386,6 +472,7 @@ class AppConfig:
   cycle: CycleConfig
   machine: MachineConfig | None = None
   grasp: GraspConfig = dataclasses.field(default_factory=GraspConfig)
+  motion: MotionConfig = dataclasses.field(default_factory=MotionConfig)
 
   @property
   def pick_touchdown(self) -> Touchdown:
@@ -438,14 +525,14 @@ def _construct_section(
   cls: type[_T],
   raw_data: dict[str, Any],
   section_name: str,
-  file_path: pathlib.Path,
+  source: str | pathlib.Path,
 ) -> _T:
   """Validates that all fields of `cls` exist in `raw_data[section_name]` and constructs it."""
   if section_name not in raw_data or not isinstance(
     raw_data[section_name], dict
   ):
     raise KeyError(
-      f"Missing required configuration section '{section_name}' in {file_path}"
+      f"Missing required configuration section '{section_name}' in {source}"
     )
 
   section_dict = dict(raw_data[section_name])
@@ -479,7 +566,7 @@ def _construct_section(
     sorted_missing = sorted(missing_fields)
     raise KeyError(
       f"Missing required configuration field(s) {sorted_missing} in section "
-      f"'{section_name}' of {file_path}"
+      f"'{section_name}' of {source}"
     )
 
   if section_name == "vision" and isinstance(
@@ -513,6 +600,66 @@ def _construct_section(
   return cls(**section_dict)
 
 
+def parse_app_config(
+  raw_data: Any,
+  source: str | pathlib.Path = "<memory>",
+) -> AppConfig:
+  """Validates a parsed configuration mapping and constructs an `AppConfig`.
+
+  Args:
+      raw_data: Decoded YAML/JSON object to validate.
+      source: Human-readable config source included in error messages.
+
+  Returns:
+      Populated `AppConfig` instance (without loading external gripper jaw
+      catalogue files).
+
+  Raises:
+      ValueError: If `raw_data` is not a mapping or sets disallowed derived
+        fields such as `grasp.antipodal_mesh_jaws`.
+      KeyError: If any required section or field is missing.
+  """
+  if not isinstance(raw_data, dict):
+    raise ValueError(
+      f"Configuration file {source} must contain a top-level mapping."
+    )
+  if "cell_name" not in raw_data or not raw_data["cell_name"]:
+    raise KeyError(f"Missing required field 'cell_name' in {source}")
+
+  machine_config = (
+    _construct_section(MachineConfig, raw_data, "machine", source)
+    if "machine" in raw_data and raw_data["machine"] is not None
+    else None
+  )
+  if "antipodal_mesh_jaws" in (raw_data.get("grasp") or {}):
+    raise ValueError(
+      f"Set grasp.antipodal_mesh_gripper in {source} instead of "
+      f"antipodal_mesh_jaws, which comes from {GRIPPER_CATALOG}."
+    )
+  grasp_config = (
+    _construct_section(GraspConfig, raw_data, "grasp", source)
+    if "grasp" in raw_data and raw_data["grasp"] is not None
+    else GraspConfig()
+  )
+  motion_config = (
+    _construct_section(MotionConfig, raw_data, "motion", source)
+    if "motion" in raw_data and raw_data["motion"] is not None
+    else MotionConfig()
+  )
+
+  return AppConfig(
+    cell_name=str(raw_data["cell_name"]),
+    robot=_construct_section(RobotConfig, raw_data, "robot", source),
+    gripper=_construct_section(GripperConfig, raw_data, "gripper", source),
+    machine=machine_config,
+    vision=_construct_section(VisionConfig, raw_data, "vision", source),
+    frames=_construct_section(FramesConfig, raw_data, "frames", source),
+    cycle=_construct_section(CycleConfig, raw_data, "cycle", source),
+    grasp=grasp_config,
+    motion=motion_config,
+  )
+
+
 def load_app_config(path: str | pathlib.Path) -> AppConfig:
   """Loads and strictly validates an AppConfig from a YAML or JSON configuration file.
 
@@ -525,49 +672,19 @@ def load_app_config(path: str | pathlib.Path) -> AppConfig:
       Populated AppConfig dataclass instance.
   """
   file_path = pathlib.Path(path)
-  content = file_path.read_text(encoding="utf-8")
-  raw_data = yaml.safe_load(content)
-
-  if not isinstance(raw_data, dict):
-    raise ValueError(
-      f"Configuration file {file_path} must contain a top-level mapping."
-    )
-  if "cell_name" not in raw_data or not raw_data["cell_name"]:
-    raise KeyError(f"Missing required field 'cell_name' in {file_path}")
-
-  machine_config = (
-    _construct_section(MachineConfig, raw_data, "machine", file_path)
-    if "machine" in raw_data and raw_data["machine"] is not None
-    else None
-  )
-  if "antipodal_mesh_jaws" in (raw_data.get("grasp") or {}):
-    raise ValueError(
-      f"Set grasp.antipodal_mesh_gripper in {file_path} instead of "
-      f"antipodal_mesh_jaws, which comes from {GRIPPER_CATALOG}."
-    )
-  grasp_config = (
-    _construct_section(GraspConfig, raw_data, "grasp", file_path)
-    if "grasp" in raw_data and raw_data["grasp"] is not None
-    else GraspConfig()
-  )
-  if grasp_config.antipodal_mesh_gripper:
-    grasp_config = dataclasses.replace(
-      grasp_config,
-      antipodal_mesh_jaws=load_gripper_jaws(
-        grasp_config.antipodal_mesh_gripper
+  raw_data = yaml.safe_load(file_path.read_text(encoding="utf-8"))
+  config = parse_app_config(raw_data, source=file_path)
+  if config.grasp.antipodal_mesh_gripper:
+    return dataclasses.replace(
+      config,
+      grasp=dataclasses.replace(
+        config.grasp,
+        antipodal_mesh_jaws=load_gripper_jaws(
+          config.grasp.antipodal_mesh_gripper
+        ),
       ),
     )
-
-  return AppConfig(
-    cell_name=str(raw_data["cell_name"]),
-    robot=_construct_section(RobotConfig, raw_data, "robot", file_path),
-    gripper=_construct_section(GripperConfig, raw_data, "gripper", file_path),
-    machine=machine_config,
-    vision=_construct_section(VisionConfig, raw_data, "vision", file_path),
-    frames=_construct_section(FramesConfig, raw_data, "frames", file_path),
-    cycle=_construct_section(CycleConfig, raw_data, "cycle", file_path),
-    grasp=grasp_config,
-  )
+  return config
 
 
 def with_workpiece(config: AppConfig, workpiece_id: str) -> AppConfig:
