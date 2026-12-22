@@ -101,7 +101,7 @@ single_version_override(
 # TODO: Remove this override and
 # //bazel/patches:gz_physics_clear_contacts_on_detach.patch once
 # https://github.com/gazebosim/gz-physics/pull/1229 is released in
-# gz-physics > 9.6.1 on BCR and @intrinsic-core upgrades `gz-physics`. Without
+# gz-physics > 9.6.2 on BCR and @intrinsic-core upgrades `gz-physics`. Without
 # it, a part that was turned while grasped can stick to a finger on release.
 single_version_override(
     module_name = "gz-physics",
