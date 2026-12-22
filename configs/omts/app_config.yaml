@@ -100,3 +100,4 @@ cycle:
     bounds_x: 0.1
     bounds_y: 0.1
     bounds_rz_degrees: 40.0
+    max_tries: 10  # Maximum attempts to find a reachable return pose.

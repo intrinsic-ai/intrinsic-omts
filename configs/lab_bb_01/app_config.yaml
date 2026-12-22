@@ -85,3 +85,4 @@ cycle:
     bounds_x: 0.04
     bounds_y: 0.04
     bounds_rz_degrees: 20.0
+    max_tries: 10  # Maximum attempts to find a reachable return pose.
