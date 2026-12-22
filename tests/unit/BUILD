@@ -46,6 +46,7 @@ py_test(
     srcs = ["test_grasp_candidates.py"],
     deps = [
         "//src/grasping:candidates",
+        "//src/grasping:params",
         "@ai_intrinsic_sdks_pip_deps//numpy",
         "@com_google_absl_py//absl/testing:absltest",
     ],
