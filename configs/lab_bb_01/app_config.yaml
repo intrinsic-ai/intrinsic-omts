@@ -78,9 +78,10 @@ cycle:
   return_shift:
     center_x: 0.25
     center_y: 0.25
-    # Tool yaw 180 deg keeps wrist_3 near -26 deg at the infeed, far from its
-    # [-130, +60] deg limits, so the random turn is always reachable.
-    center_rz_degrees: 180.0
+    # Tool yaw 210 deg returns the raw stock close to its start yaw, where the
+    # pose estimator finds it, and keeps wrist_3 near -56 deg, far from its
+    # [-130, +60] deg limits.
+    center_rz_degrees: 210.0
     bounds_x: 0.04
     bounds_y: 0.04
     bounds_rz_degrees: 20.0
