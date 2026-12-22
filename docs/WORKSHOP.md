@@ -329,7 +329,7 @@ You will teach a new frame named `inspect` where the robot will hold the finishe
 
 Open `configs/omts/app_config.yaml` in your editor (e.g., `mousepad configs/omts/app_config.yaml &` or `nano configs/omts/app_config.yaml`).
 
-Locate the `cycle:` section near the bottom (lines 67–84) and modify **two parameters** of your choice within the safe bounds below:
+Locate the `cycle:` section near the bottom (lines 84–102) and modify **two parameters** of your choice within the safe bounds below:
 
 | Parameter | Default | Safe Workshop Range | Effect |
 | :--- | :--- | :--- | :--- |

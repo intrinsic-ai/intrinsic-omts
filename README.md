@@ -298,7 +298,8 @@ from the pose estimate and needs no extra services. `--grasp_planner` overrides
 the `grasp.planner` field in `app_config.yaml` for a single run; set that field
 instead to make the choice permanent for a cell. The `grasp.moveit_*` config
 fields (planning group, candidate surfaces, retract distance, timeout) only
-apply to the `moveit` backend.
+apply to the `moveit` backend. The third backend, `antipodal_mesh`, plans on the
+workpiece's mesh; see [`src/grasping/`](src/grasping/README.md).
 
 ### 5. Testing and developer tools
 

@@ -65,4 +65,7 @@ Measured while other builds may run; rerun the command for current numbers.
 3. If there are no grasps, or they are on the wrong faces, tune
    `grasp.antipodal_mesh.*` (commented in the app config) and rerun with
    `--config`.
-4. To add it as a workpiece, follow [`models/README.md`](../../models/README.md).
+4. To add it as a workpiece, follow `banana_scanned`: its folder in
+   [`models/`](../../models/README.md), its start pose in
+   `configs/lab_bb_01_objects/`, and its entries in the root `BUILD`,
+   `tests/unit/BUILD` and `tests/unit/test_mesh_workpieces.py`.

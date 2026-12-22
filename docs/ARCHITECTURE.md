@@ -143,11 +143,13 @@ Producing the *grasp* on that workpiece is the selectable part:
 | :--- | :--- |
 | `cuboid_center` (default) | The dynamic frame calculator, as described above. Purely geometric: no reachability or collision reasoning. |
 | `moveit` | A [`GraspPlannerInterface`](../src/hardware/grasping.py) node, built by [`create_grasp_planner`](../src/hardware/grasp_planners.py), appended after perception. `publish_grasp_frames` is `False`, so the calculator stops at the pose update and the [MoveIt integration](../third_party/intrinsic_moveit/README.md) samples reachable, collision-free candidates instead. |
+| `antipodal_mesh` | Also a `GraspPlannerInterface` node with `publish_grasp_frames` set to `False`. The [mesh planner](../src/grasping/README.md) ranks top-down grasps on the workpiece's mesh and writes the first one that is reachable and collision-free. |
 
-Exactly one of the two writes those frames on any given run, so a planner
+Exactly one of them writes those frames on any given run, so a planner
 failure can never leave a stale heuristic grasp in the world. Everything
 downstream of the pick reads only `root/grasp` and `root/pre_grasp` and is
-therefore identical either way.
+therefore the same, except that `antipodal_mesh` moves straight to the planned
+grasp without a force-controlled touchdown.
 
 ---
 
@@ -200,6 +202,7 @@ sequenceDiagram
     Robot->>Robot: Blended Retract via preplace_vise_frame -> machine_approach (LINEAR -> ANY)
 
     Note over Robot,World: 5. Return to Infeed Subtree (src/behaviors/return_infeed.py)
+    Robot->>World: Draw random placement (redrawn until its approach can be planned)
     Robot->>Robot: Blended Transit / Move to root/pre_grasp (ANY)
     Robot->>Robot: Linear Approach to Standoff & Compliant Touchdown (+Z tool, Retry + Fallback)
     Gripper->>Gripper: Release Finished Part

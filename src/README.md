@@ -55,4 +55,4 @@ bazel run //src:omts_app -- \
 ```
 
 See [`grasping/README.md`](grasping/README.md) for the antipodal mesh planner and its
-banana and bracket demo workpieces.
+demo workpieces.
