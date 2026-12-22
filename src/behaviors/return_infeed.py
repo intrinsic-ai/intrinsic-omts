@@ -121,12 +121,10 @@ def build_return_to_infeed_subtree(
     )
 
   tasks: list[bt.Node] = []
-  # Tasks that choose the placement; none of them moves the arm.
-  placement_tasks: list[bt.Node] = []
 
   shift = config.cycle.return_shift
   if shift is not None:
-    placement_tasks.append(
+    tasks.append(
       bt.Task(
         name="0. Shift Return Placement Frame",
         action=_python_script_task(
@@ -152,7 +150,7 @@ def build_return_to_infeed_subtree(
     # Mesh re-picks change how the part sits in the gripper, so the tool target
     # is solved from the part pose saved at the infeed pick (see
     # `update_mesh_return_frames`).
-    placement_tasks.append(
+    tasks.append(
       bt.Task(
         name="Update Mesh Return Frames",
         action=_python_script_task(
@@ -184,48 +182,49 @@ def build_return_to_infeed_subtree(
   entry_frames = [pregrasp_frame_name]
   if transit_frame_name:
     entry_frames.insert(0, transit_frame_name)
-  entry_task = create_move_through_frames_task(
-    robot=robot,
-    frame_names=entry_frames,
-    parent_object=parent_object,
-    config=config,
-    motion_type="ANY",
-    excluded_collision_pairs=detach_collision_pairs,
-    task_name=(
-      f"Blended Transit to Infeed Placement ({' -> '.join(entry_frames)})"
-      if len(entry_frames) > 1
-      else f"Approach Infeed Placement ({parent_object}/{pregrasp_frame_name})"
+  approach_tasks = [
+    create_move_through_frames_task(
+      robot=robot,
+      frame_names=entry_frames,
+      parent_object=parent_object,
+      config=config,
+      motion_type="ANY",
+      excluded_collision_pairs=detach_collision_pairs,
+      task_name=(
+        f"Blended Transit to Infeed Placement ({' -> '.join(entry_frames)})"
+        if len(entry_frames) > 1
+        else (
+          f"Approach Infeed Placement ({parent_object}/{pregrasp_frame_name})"
+        )
+      ),
     ),
-  )
-  standoff_task, *touchdown_tasks = create_seated_approach_tasks(
-    robot=robot,
-    frame_name=grasp_frame_name,
-    parent_object=parent_object,
-    touchdown=touchdown,
-    config=config,
-    label="Return Infeed",
-    excluded_collision_pairs=detach_collision_pairs,
-  )
-  if shift is None:
-    tasks.extend(placement_tasks)
-  else:
-    # Only planning is retried, so a motion that fails while the arm moves
-    # still stops the cycle instead of sending the arm to another placement.
-    placement_tasks.append(
-      robot.build_preplan_task(
-        [entry_task, standoff_task], name="Plan Return Placement Approach"
-      )
+    *create_seated_approach_tasks(
+      robot=robot,
+      frame_name=grasp_frame_name,
+      parent_object=parent_object,
+      touchdown=touchdown,
+      config=config,
+      label="Return Infeed",
+      excluded_collision_pairs=detach_collision_pairs,
+    ),
+  ]
+  if shift is not None:
+    # Only choosing the placement is retried. A motion that fails while the arm
+    # moves still stops the cycle.
+    plan_task = robot.build_preplan_task(
+      approach_tasks[:2],  # Entry and standoff moves.
+      name="Plan Return Placement Approach",
     )
-    tasks.append(
+    tasks = [
       bt.Retry(
         max_tries=shift.max_tries,
         child=bt.Sequence(
-          name="Choose Return Placement", children=placement_tasks
+          name="Choose Return Placement", children=[*tasks, plan_task]
         ),
         name="Retry Until Return Placement Is Reachable",
       )
-    )
-  tasks.extend([entry_task, standoff_task, *touchdown_tasks])
+    ]
+  tasks.extend(approach_tasks)
 
   exit_frames = [
     pregrasp_frame_name,
