@@ -600,7 +600,6 @@ def load_app_config(path: str | pathlib.Path) -> AppConfig:
     ("antipodal_mesh_pregrasp_distance_m", "pregrasp_distance_m"),
     ("antipodal_mesh_max_approach_tilt_deg", "max_approach_tilt_deg"),
     ("antipodal_mesh_contact_edge_margin_m", "contact_edge_margin_m"),
-    ("antipodal_mesh_collision_margin_m", "collision_margin_m"),
   ):
     if old_key in grasp:
       raise ValueError(
