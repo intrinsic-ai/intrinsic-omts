@@ -334,7 +334,7 @@ class AntipodalMeshPlanGraspSkillTest(absltest.TestCase):
       atol=1e-9,
     )
 
-  def test_reaches_the_last_candidate_beyond_the_old_ten_grasp_limit(self):
+  def test_checks_up_to_max_candidates(self):
     result, _ = _execute(
       _Planner(ik_failures=22), search={"max_candidates": 12}
     )
