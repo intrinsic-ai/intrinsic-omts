@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Antipodal mesh grasp planner backend, simulation only.
+"""Antipodal mesh grasp planner backend.
 
 Runs the `antipodal_mesh_plan_grasp` skill, which plans a top-down Robotiq Hand-E grasp
 on the workpiece's mesh and checks it with the motion planner.
@@ -23,6 +23,7 @@ from typing import Any
 from intrinsic.solutions import behavior_tree as bt
 
 from src.core.config import GRIPPER_CATALOG, GraspConfig
+from src.grasping.params import SEARCH_FIELDS
 from src.hardware.grasping import GraspPlannerInterface
 
 
@@ -41,25 +42,18 @@ class AntipodalMeshGraspPlanner(GraspPlannerInterface):
     tool_object_name: str,
     tool_frame_name: str,
   ):
-    # Not yet tested on hardware: remove this check for a supervised hardware
-    # test.
-    if not solution.is_simulated:
-      raise ValueError(
-        "The antipodal mesh grasp planner is for simulation only; it has not "
-        "been tested on hardware."
-      )
     if not robot_object_name:
       raise ValueError(
         "The antipodal mesh grasp planner needs the robot object name."
       )
-    if config.antipodal_mesh_jaws is None:
+    self._mesh = config.antipodal_mesh
+    if self._mesh.jaws is None:
       raise ValueError(
         "The antipodal mesh grasp planner has no default gripper; set "
-        f"grasp.antipodal_mesh_gripper to a gripper in {GRIPPER_CATALOG}."
+        f"grasp.antipodal_mesh.gripper to a gripper in {GRIPPER_CATALOG}."
       )
-    self._jaws = config.antipodal_mesh_jaws
+    self._jaws = self._mesh.jaws
     self._skill = solution.skills.ai.intrinsic.antipodal_mesh_plan_grasp
-    self._config = config
     self._robot_object_name = robot_object_name
     self._tool_object_name = tool_object_name
     self._tool_frame_name = tool_frame_name
@@ -83,11 +77,22 @@ class AntipodalMeshGraspPlanner(GraspPlannerInterface):
         tool_frame=self._tool_frame_name,
         grasp_frame=grasp_frame_name,
         pregrasp_frame=pregrasp_frame_name,
-        pregrasp_distance_m=self._config.antipodal_mesh_pregrasp_distance_m,
-        max_approach_tilt_deg=self._config.antipodal_mesh_max_approach_tilt_deg,
-        contact_edge_margin_m=self._config.antipodal_mesh_contact_edge_margin_m,
+        pregrasp_distance_m=self._mesh.pregrasp_distance_m,
+        max_approach_tilt_deg=self._mesh.max_approach_tilt_deg,
+        contact_edge_margin_m=self._mesh.contact_edge_margin_m,
+        collision_margin_m=self._mesh.collision_margin_m,
         jaw_min_width_m=self._jaws.min_width_m,
         jaw_max_width_m=self._jaws.max_width_m,
         jaw_contact_depth_m=self._jaws.contact_depth_m,
+        jaw_pad_width_m=self._jaws.pad_width_m,
+        jaw_pad_overhang_m=self._jaws.pad_overhang_m,
+        jaw_finger_thickness_m=self._jaws.finger_thickness_m,
+        jaw_finger_reach_m=self._jaws.finger_reach_m,
+        # Unset search settings are left to the planner's defaults.
+        **{
+          field: getattr(self._mesh, field)
+          for field in SEARCH_FIELDS
+          if getattr(self._mesh, field) is not None
+        },
       ),
     )

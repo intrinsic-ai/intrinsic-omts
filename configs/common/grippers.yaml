@@ -1,5 +1,5 @@
 # Parallel-jaw grippers for the antipodal_mesh grasp planner, selected with
-# `grasp.antipodal_mesh_gripper`.
+# `grasp.antipodal_mesh.gripper`.
 
 # Robotiq Hand-E at the original mounting position with 1 mm rubber per inner
 # pad (8 mm fingertip thickness), from the patched SDF colliders: the flat
@@ -9,3 +9,11 @@ robotiq_hande:
   min_width_m: 0.0
   max_width_m: 0.048
   contact_depth_m: 0.022
+  # Match the 21 mm fingertip collider. Allow 10 mm of overhang at either end.
+  pad_width_m: 0.021
+  pad_overhang_m: 0.010
+  # At pad height the fingertip collider is 8 mm thick behind each pad face.
+  finger_thickness_m: 0.008
+  # The finger mounts start 31.5 mm above the contact and leave a gap of only
+  # 37 mm. Keep 2.5 mm of room below them.
+  finger_reach_m: 0.029

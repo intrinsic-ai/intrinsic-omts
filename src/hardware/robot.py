@@ -69,6 +69,7 @@ class Robot:
     self._tool_frame_name = config.tool_frame_name
     self._move_robot_skill = solution.skills.ai.intrinsic.move_robot
     self._move_to_contact_skill = solution.skills.ai.intrinsic.move_to_contact
+    self._preplan_motion_skill = solution.skills.ai.intrinsic.preplan_motion
 
   @property
   def arm_part(self) -> Any:
@@ -351,6 +352,32 @@ class Robot:
       arm_part=self.arm_part,
     )
     return bt.Task(action=skill_action, name=task_name)
+
+  def build_preplan_task(
+    self, move_tasks: Sequence[bt.Task], name: str
+  ) -> bt.Node:
+    """Builds a task that plans consecutive moves without moving the robot.
+
+    Each move is planned from where the previous one ends. The task fails if
+    any of them cannot be planned.
+
+    Args:
+        move_tasks: `move_robot` tasks in execution order.
+        name: Behavior Tree task name.
+    """
+    protos = self._preplan_motion_skill.intrinsic_proto.skills
+    skill_calls = []
+    for task in move_tasks:
+      call = task.proto.task.call_behavior
+      params = protos.MoveRobotParams.wrapped_type()
+      if call.assignments or not call.parameters.Unpack(params):
+        raise ValueError(
+          f"{task.name!r} must be a move_robot task without blackboard values."
+        )
+      skill_calls.append(protos.PreplanMotionSkillCall(move_robot=params))
+    return bt.Task(
+      action=self._preplan_motion_skill(skills=skill_calls), name=name
+    )
 
   def build_move_relative_cartesian_task(
     self,

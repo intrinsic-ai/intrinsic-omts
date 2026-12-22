@@ -1,0 +1,20 @@
+<?xml version="1.0" ?>
+<sdf xmlns:intrinsic="https://intrinsic.ai/" version="1.9">
+  <model name="pliers_scanned">
+    <link name="base_link">
+      <visual name="pliers_scanned_visual">
+        <geometry><mesh><uri>pliers_scanned.glb</uri></mesh></geometry>
+      </visual>
+      <collision name="pliers_scanned_collision">
+        <geometry>
+          <mesh optimization="convex_decomposition">
+            <uri>pliers_scanned.glb</uri>
+            <convex_decomposition>
+              <voxel_resolution>8000000</voxel_resolution>
+            </convex_decomposition>
+          </mesh>
+        </geometry>
+      </collision>
+    </link>
+  </model>
+</sdf>

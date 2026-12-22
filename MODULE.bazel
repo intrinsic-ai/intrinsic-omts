@@ -26,6 +26,10 @@ git_override(
     patch_strip = 1,
     patches = [
         "//bazel/patches:robotiq_hande_finger_colliders.patch",
+        # TODO: Remove once INTRINSIC_CORE_COMMIT includes
+        # https://github.com/intrinsic-ai/intrinsic-core/pull/30. Without it,
+        # the simulated jaws drag the part along when they open.
+        "//bazel/patches:gripper_release_before_open.patch",
     ],
     remote = "https://github.com/intrinsic-ai/intrinsic-core.git",
 )
@@ -92,6 +96,20 @@ single_version_override(
         "sed -i 's|@system_python//:python_headers|@rules_python//python/cc:current_py_cc_headers|g' python/build_targets.bzl python/py_extension.bzl",
     ],
     version = "33.6",
+)
+
+# TODO: Remove this override and
+# //bazel/patches:gz_physics_clear_contacts_on_detach.patch once
+# https://github.com/gazebosim/gz-physics/pull/1229 is released in
+# gz-physics > 9.6.2 on BCR and @intrinsic-core upgrades `gz-physics`. Without
+# it, a part that was turned while grasped can stick to a finger on release.
+single_version_override(
+    module_name = "gz-physics",
+    patch_strip = 1,
+    patches = [
+        "//bazel/patches:gz_physics_clear_contacts_on_detach.patch",
+    ],
+    version = "9.6.1",
 )
 
 # TODO(b/567681027): Remove this override and

@@ -72,11 +72,14 @@ def build_return_to_infeed_subtree(
   """Builds the Behavior Tree subtree for returning the finished part to infeed.
 
   Sequence:
-  1. Calculate random XY shift for placement position based on config.
+  1. Draw a random placement (XY and tool yaw) around the configured center.
      For mesh planners (no contact touchdown at pick), then solve
      `<grasp>_return` / `<pregrasp>_return` tool targets that place the part
      at its saved infeed pose given its current pose in the gripper, and
      use the plain cycle standoff (no 15 mm pick-retract compensation).
+     With a shift, steps 2 and 3 up to the standoff are then planned without
+     moving the arm. If that fails (for example no IK solution within the
+     joint limits), a new shift is drawn, up to `return_shift.max_tries` times.
   2. Approach infeed `pregrasp_frame` (`ANY`), blending through `transit_frame`
      if configured.
   3. Approach `grasp_frame` standoff (`LINEAR`) and perform compliant touchdown
@@ -119,8 +122,8 @@ def build_return_to_infeed_subtree(
 
   tasks: list[bt.Node] = []
 
-  if config.cycle.return_shift is not None:
-    shift = config.cycle.return_shift
+  shift = config.cycle.return_shift
+  if shift is not None:
     tasks.append(
       bt.Task(
         name="0. Shift Return Placement Frame",
@@ -132,6 +135,7 @@ def build_return_to_infeed_subtree(
             ("string", "frame_name", pregrasp_frame_name),
             ("float", "return_center_x", shift.center_x),
             ("float", "return_center_y", shift.center_y),
+            ("float", "return_center_rz_degrees", shift.center_rz_degrees),
             ("float", "return_bounds_x", shift.bounds_x),
             ("float", "return_bounds_y", shift.bounds_y),
             ("float", "return_bounds_rz_degrees", shift.bounds_rz_degrees),
@@ -161,7 +165,7 @@ def build_return_to_infeed_subtree(
             (
               "double",
               "pregrasp_distance_m",
-              config.grasp.antipodal_mesh_pregrasp_distance_m,
+              config.grasp.antipodal_mesh.pregrasp_distance_m,
             ),
           ],
         ),
@@ -178,7 +182,7 @@ def build_return_to_infeed_subtree(
   entry_frames = [pregrasp_frame_name]
   if transit_frame_name:
     entry_frames.insert(0, transit_frame_name)
-  tasks.append(
+  approach_tasks = [
     create_move_through_frames_task(
       robot=robot,
       frame_names=entry_frames,
@@ -193,11 +197,8 @@ def build_return_to_infeed_subtree(
           f"Approach Infeed Placement ({parent_object}/{pregrasp_frame_name})"
         )
       ),
-    )
-  )
-
-  tasks.extend(
-    create_seated_approach_tasks(
+    ),
+    *create_seated_approach_tasks(
       robot=robot,
       frame_name=grasp_frame_name,
       parent_object=parent_object,
@@ -205,8 +206,25 @@ def build_return_to_infeed_subtree(
       config=config,
       label="Return Infeed",
       excluded_collision_pairs=detach_collision_pairs,
+    ),
+  ]
+  if shift is not None:
+    # Only choosing the placement is retried. A motion that fails while the arm
+    # moves still stops the cycle.
+    plan_task = robot.build_preplan_task(
+      approach_tasks[:2],  # Entry and standoff moves.
+      name="Plan Return Placement Approach",
     )
-  )
+    tasks = [
+      bt.Retry(
+        max_tries=shift.max_tries,
+        child=bt.Sequence(
+          name="Choose Return Placement", children=[*tasks, plan_task]
+        ),
+        name="Retry Until Return Placement Is Reachable",
+      )
+    ]
+  tasks.extend(approach_tasks)
 
   exit_frames = [
     pregrasp_frame_name,

@@ -35,7 +35,9 @@ string_flag(
     values = [
         "raw_stock_2x3x5",
         "banana",
+        "banana_scanned",
         "bracket",
+        "pliers_scanned",
     ],
 )
 
@@ -48,10 +50,26 @@ config_setting(
 )
 
 config_setting(
+    name = "is_lab_banana_scanned",
+    flag_values = {
+        ":setup": "lab_bb_01",
+        ":workpiece": "banana_scanned",
+    },
+)
+
+config_setting(
     name = "is_lab_bracket",
     flag_values = {
         ":setup": "lab_bb_01",
         ":workpiece": "bracket",
+    },
+)
+
+config_setting(
+    name = "is_lab_pliers_scanned",
+    flag_values = {
+        ":setup": "lab_bb_01",
+        ":workpiece": "pliers_scanned",
     },
 )
 
@@ -102,7 +120,9 @@ intrinsic_solution(
         "//models/raw_stock_2x3x5",
     ] + select({
         ":is_lab_banana": ["//models/banana"],
+        ":is_lab_banana_scanned": ["//models/banana_scanned"],
         ":is_lab_bracket": ["//models/bracket"],
+        ":is_lab_pliers_scanned": ["//models/pliers_scanned"],
         "//conditions:default": [],
     }) + select({
         ":is_lab_bb_01": [
@@ -139,7 +159,9 @@ intrinsic_solution(
         ":moveit_planning_service",
     ] + select({
         ":is_lab_banana": [":banana"],
+        ":is_lab_banana_scanned": [":banana_scanned"],
         ":is_lab_bracket": [":bracket"],
+        ":is_lab_pliers_scanned": [":pliers_scanned"],
         "//conditions:default": [":raw_stock_2x3x5"],
     }) + select({
         ":is_lab_bb_01": [
@@ -159,12 +181,30 @@ intrinsic_solution(
             "//configs:lab_bb_01/align_robot.updates.pbtxt",
             "//configs:lab_bb_01/orbbec_gemini.updates.pbtxt",
         ],
+        ":is_lab_banana_scanned": [
+            "//configs:lab_bb_01/ur_module.attachments.updates.pbtxt",
+            "//configs:lab_bb_01/ur_module.limits.updates.pbtxt",
+            "//configs:lab_bb_01/camera_mount.updates.pbtxt",
+            "//configs:lab_bb_01_objects/waypoints.updates.pbtxt",
+            "//configs:lab_bb_01_objects/banana_scanned.updates.pbtxt",
+            "//configs:lab_bb_01/align_robot.updates.pbtxt",
+            "//configs:lab_bb_01/orbbec_gemini.updates.pbtxt",
+        ],
         ":is_lab_bracket": [
             "//configs:lab_bb_01/ur_module.attachments.updates.pbtxt",
             "//configs:lab_bb_01/ur_module.limits.updates.pbtxt",
             "//configs:lab_bb_01/camera_mount.updates.pbtxt",
             "//configs:lab_bb_01_objects/waypoints.updates.pbtxt",
             "//configs:lab_bb_01_objects/bracket.updates.pbtxt",
+            "//configs:lab_bb_01/align_robot.updates.pbtxt",
+            "//configs:lab_bb_01/orbbec_gemini.updates.pbtxt",
+        ],
+        ":is_lab_pliers_scanned": [
+            "//configs:lab_bb_01/ur_module.attachments.updates.pbtxt",
+            "//configs:lab_bb_01/ur_module.limits.updates.pbtxt",
+            "//configs:lab_bb_01/camera_mount.updates.pbtxt",
+            "//configs:lab_bb_01_objects/waypoints.updates.pbtxt",
+            "//configs:lab_bb_01_objects/pliers_scanned.updates.pbtxt",
             "//configs:lab_bb_01/align_robot.updates.pbtxt",
             "//configs:lab_bb_01/orbbec_gemini.updates.pbtxt",
         ],
@@ -240,8 +280,18 @@ intrinsic_asset_instance(
 )
 
 intrinsic_asset_instance(
+    name = "banana_scanned",
+    asset = "ai.intrinsic.banana_scanned",
+)
+
+intrinsic_asset_instance(
     name = "bracket",
     asset = "ai.intrinsic.bracket",
+)
+
+intrinsic_asset_instance(
+    name = "pliers_scanned",
+    asset = "ai.intrinsic.pliers_scanned",
 )
 
 intrinsic_asset_instance(

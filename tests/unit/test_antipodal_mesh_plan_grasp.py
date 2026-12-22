@@ -14,6 +14,7 @@
 
 """Tests for the antipodal_mesh_plan_grasp skill and its planner backend."""
 
+import dataclasses
 import types
 from unittest import mock
 
@@ -26,7 +27,8 @@ from intrinsic.math.python import data_types
 from intrinsic.skills.python import skill_interface
 from intrinsic.world.proto import object_world_service_pb2
 
-from src.core.config import GraspConfig, JawGeometry
+from src.core.config import AntipodalMeshConfig, GraspConfig
+from src.grasping.params import SEARCH_FIELDS, GripperModel
 from src.hardware.antipodal_mesh_grasp_planner import AntipodalMeshGraspPlanner
 from src.skills.antipodal_mesh_plan_grasp import (
   antipodal_mesh_plan_grasp,
@@ -182,8 +184,16 @@ class _Planner:
     )
 
 
-# The Hand-E in configs/common/grippers.yaml.
-_JAWS = JawGeometry(min_width_m=0.01, max_width_m=0.06, contact_depth_m=0.022)
+# Wider than the Hand-E, so that it spans the 40 mm test part with room to spare.
+_JAWS = GripperModel(
+  min_width_m=0.01,
+  max_width_m=0.06,
+  contact_depth_m=0.022,
+  pad_width_m=0.020,
+  pad_overhang_m=0.005,
+  finger_thickness_m=0.015,
+  finger_reach_m=0.030,
+)
 _JAW_PARAMS = {
   "jaw_min_width_m": _JAWS.min_width_m,
   "jaw_max_width_m": _JAWS.max_width_m,
@@ -198,6 +208,7 @@ def _execute(
   grasp_frame="grasp",
   pregrasp_frame="pre_grasp",
   jaws=None,
+  search=None,
 ):
   world = world or _World()
   request = types.SimpleNamespace(
@@ -209,6 +220,7 @@ def _execute(
       grasp_frame=grasp_frame,
       pregrasp_frame=pregrasp_frame,
       **(_JAW_PARAMS if jaws is None else jaws),
+      **(search or {}),
     )
   )
   context = types.SimpleNamespace(
@@ -261,8 +273,8 @@ class AntipodalMeshPlanGraspSkillTest(absltest.TestCase):
     )
     planner.check_collisions.assert_not_called()
 
-  def test_skips_an_approach_that_cannot_be_planned(self):
-    result, _ = _execute(_Planner(plan_failures=1))
+  def test_skips_a_grasp_when_neither_approach_can_be_planned(self):
+    result, _ = _execute(_Planner(plan_failures=2))
     self.assertEqual(result.num_checked, 2)
 
   def test_rejects_an_empty_approach_path(self):
@@ -305,12 +317,29 @@ class AntipodalMeshPlanGraspSkillTest(absltest.TestCase):
     np.testing.assert_allclose(grasp[:2, 3], [0.3, 0.2], atol=0.01)
     np.testing.assert_allclose(pregrasp[2, 3] - grasp[2, 3], 0.1, atol=1e-9)
 
-  def test_skips_candidates_without_an_ik_solution(self):
-    # The first candidate's pregrasp IK fails; the second passes.
-    result, world = _execute(_Planner(ik_failures=1))
+  def test_swaps_jaws_at_the_same_contacts_when_pregrasp_ik_fails(self):
+    _, original = _execute(_Planner())
+    planner = _Planner(ik_failures=1)
+    result, world = _execute(planner, search={"max_candidates": 1})
 
-    self.assertEqual(result.num_checked, 2)
-    self.assertIn("grasp", world.updates)
+    self.assertEqual(planner.ik_calls, 2)
+    self.assertEqual(result.num_checked, 1)
+    for frame in ("grasp", "pre_grasp"):
+      expected = original.updates[frame].copy()
+      expected[:3, :2] *= -1
+      np.testing.assert_allclose(world.updates[frame], expected, atol=1e-9)
+    np.testing.assert_allclose(
+      world.updates["grasp"] @ world.updates["grasp_workpiece"],
+      world.object_pose.matrix4x4(),
+      atol=1e-9,
+    )
+
+  def test_checks_up_to_max_candidates(self):
+    result, _ = _execute(
+      _Planner(ik_failures=22), search={"max_candidates": 12}
+    )
+    self.assertEqual(result.num_candidates, 12)
+    self.assertEqual(result.num_checked, 12)
 
   def test_fails_when_every_approach_collides(self):
     world = _World()
@@ -332,6 +361,22 @@ class AntipodalMeshPlanGraspSkillTest(absltest.TestCase):
     del jaws["jaw_contact_depth_m"]
     with self.assertRaisesRegex(ValueError, "jaw_contact_depth_m"):
       _execute(_Planner(), jaws=jaws)
+
+  def test_unset_pad_width_disables_pad_ranking(self):
+    params = antipodal_mesh_plan_grasp_pb2.AntipodalMeshPlanGraspParams(
+      **_JAW_PARAMS
+    )
+    self.assertEqual(
+      antipodal_mesh_plan_grasp._gripper(params).pad_width_m, 0.0
+    )
+
+  def test_max_triangles_reaches_mesh_validation(self):
+    with self.assertRaisesRegex(ValueError, "triangles"):
+      _execute(_Planner(), search={"num_samples": 500, "max_triangles": 11})
+
+  def test_rejects_an_out_of_range_search_parameter(self):
+    with self.assertRaisesRegex(ValueError, "num_samples"):
+      _execute(_Planner(), search={"num_samples": 0})
 
 
 class WorkpieceMeshTest(absltest.TestCase):
@@ -376,19 +421,13 @@ class WorkpieceMeshTest(absltest.TestCase):
 def _mesh_config(jaws=_JAWS):
   return GraspConfig(
     planner="antipodal_mesh",
-    antipodal_mesh_gripper="robotiq_hande" if jaws else None,
-    antipodal_mesh_jaws=jaws,
+    antipodal_mesh=AntipodalMeshConfig(
+      gripper="robotiq_hande" if jaws else None, jaws=jaws
+    ),
   )
 
 
 class AntipodalMeshGraspPlannerTest(absltest.TestCase):
-  def test_refuses_a_real_deployment(self):
-    solution = mock.MagicMock(is_simulated=False)
-    with self.assertRaisesRegex(ValueError, "simulation only"):
-      AntipodalMeshGraspPlanner(
-        solution, _mesh_config(), "ur_module", "gripper", "tool_frame"
-      )
-
   def test_requires_the_robot_object(self):
     # `create_grasp_planner` defaults it to "" for the other backends.
     with self.assertRaisesRegex(ValueError, "robot object"):
@@ -397,7 +436,7 @@ class AntipodalMeshGraspPlannerTest(absltest.TestCase):
       )
 
   def test_requires_a_gripper(self):
-    with self.assertRaisesRegex(ValueError, "antipodal_mesh_gripper"):
+    with self.assertRaisesRegex(ValueError, r"grasp\.antipodal_mesh\.gripper"):
       AntipodalMeshGraspPlanner(
         mock.MagicMock(),
         _mesh_config(jaws=None),
@@ -407,9 +446,15 @@ class AntipodalMeshGraspPlannerTest(absltest.TestCase):
       )
 
   @mock.patch("src.hardware.antipodal_mesh_grasp_planner.bt.Task")
-  def test_builds_the_skill_task(self, unused_task):
-    solution = mock.MagicMock()
+  def test_builds_the_skill_task_on_a_real_deployment(self, unused_task):
+    solution = mock.MagicMock(is_simulated=False)
     config = _mesh_config()
+    config = dataclasses.replace(
+      config,
+      antipodal_mesh=dataclasses.replace(
+        config.antipodal_mesh, collision_margin_m=0.004
+      ),
+    )
     planner = AntipodalMeshGraspPlanner(
       solution, config, "ur_module", "gripper", "tool_frame"
     )
@@ -424,6 +469,45 @@ class AntipodalMeshGraspPlannerTest(absltest.TestCase):
     self.assertEqual(kwargs["robot_object"], "ur_module")
     self.assertEqual({key: kwargs[key] for key in _JAW_PARAMS}, _JAW_PARAMS)
     self.assertEqual(kwargs["contact_edge_margin_m"], 0.005)
+    self.assertEqual(kwargs["collision_margin_m"], 0.004)
+    self.assertEqual(kwargs["jaw_pad_width_m"], 0.020)
+    self.assertEqual(kwargs["jaw_pad_overhang_m"], 0.005)
+    self.assertEqual(kwargs["jaw_finger_thickness_m"], 0.015)
+    self.assertEqual(kwargs["jaw_finger_reach_m"], 0.030)
+
+  @mock.patch("src.hardware.antipodal_mesh_grasp_planner.bt.Task")
+  def test_passes_only_the_configured_search_parameters(self, unused_task):
+    for settings in (
+      {},
+      {"num_samples": 500, "friction_cone_half_angle_deg": 20.0},
+    ):
+      with self.subTest(settings=settings):
+        solution = mock.MagicMock()
+        config = _mesh_config()
+        config = dataclasses.replace(
+          config,
+          antipodal_mesh=dataclasses.replace(config.antipodal_mesh, **settings),
+        )
+        AntipodalMeshGraspPlanner(
+          solution, config, "ur_module", "gripper", "tool_frame"
+        ).build_plan_grasp_task("box")
+
+        skill = solution.skills.ai.intrinsic.antipodal_mesh_plan_grasp
+        kwargs = skill.call_args.kwargs
+        self.assertEqual(
+          {key: kwargs[key] for key in SEARCH_FIELDS if key in kwargs},
+          settings,
+        )
+
+  def test_every_search_parameter_is_configurable(self):
+    proto_fields = (
+      antipodal_mesh_plan_grasp_pb2.AntipodalMeshPlanGraspParams.DESCRIPTOR
+    ).fields_by_name
+    config_fields = {f.name for f in dataclasses.fields(AntipodalMeshConfig)}
+    for name in SEARCH_FIELDS:
+      with self.subTest(name=name):
+        self.assertIn(name, proto_fields)
+        self.assertIn(name, config_fields)
 
 
 if __name__ == "__main__":

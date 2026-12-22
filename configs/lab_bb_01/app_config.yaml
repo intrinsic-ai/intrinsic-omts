@@ -34,8 +34,23 @@ frames:
 
 grasp:
   planner: "cuboid_center"
-  # Only relevant when planner is "antipodal_mesh"
-  antipodal_mesh_gripper: "robotiq_hande"
+  # Only relevant when planner is "antipodal_mesh".
+  antipodal_mesh:
+    gripper: "robotiq_hande"  # Jaw geometry from configs/common/grippers.yaml.
+    pregrasp_distance_m: 0.1  # Tool stops this far above the grasp first.
+    max_approach_tilt_deg: 10.0  # Contact faces may tilt this far from vertical.
+    contact_edge_margin_m: 0.005  # Contacts keep this far from part top/bottom.
+    collision_margin_m: 0.002  # Clearance kept by the skill's collision checks.
+    # Grasp search. Planning time grows with num_samples x mesh triangles.
+    num_samples: 4000  # Contact points sampled on the part's side faces.
+    max_candidates: 20  # Grasps returned, best first.
+    seed: 42  # Sampling seed; the same seed gives the same grasps.
+    max_triangles: 25000  # Meshes with more triangles are rejected.
+    friction_cone_half_angle_deg: 15.0  # Max angle of jaw axis to face normal.
+    pad_contact_tolerance_m: 0.002  # Gap at which a pad end still touches.
+    pad_edge_approach_clearance_m: 0.002  # Room past the finger at pad edges.
+    dedup_position_m: 0.002  # Grasps closer than this and within
+    dedup_yaw_deg: 10.0  # this yaw of each other count as one.
   # moveit_* configurations below are only relevant when planner is "moveit"
   moveit_tool_frame_name: "hande_tcp"
   moveit_group_name: "ur_manipulator"
@@ -63,6 +78,11 @@ cycle:
   return_shift:
     center_x: 0.25
     center_y: 0.25
+    # Tool yaw 210 deg returns the raw stock close to its start yaw, where the
+    # pose estimator finds it, and keeps wrist_3 near -56 deg, far from its
+    # [-130, +60] deg limits.
+    center_rz_degrees: 210.0
     bounds_x: 0.04
     bounds_y: 0.04
     bounds_rz_degrees: 20.0
+    max_tries: 10  # Maximum attempts to find a reachable return pose.

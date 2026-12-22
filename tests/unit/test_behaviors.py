@@ -35,6 +35,7 @@ from intrinsic.solutions.internal import skill_generation, skill_utils
 from intrinsic.world.proto import object_world_service_pb2
 from intrinsic.world.python import object_world_resources
 
+from src.behaviors import return_infeed
 from src.behaviors.load_machine import build_load_machine_subtree
 from src.behaviors.machine_tending_bt import build_machine_tending_behavior_tree
 from src.behaviors.machining import build_machining_handshake_subtree
@@ -106,6 +107,9 @@ class BehaviorsTest(absltest.TestCase):
     )
     self.robot.build_move_relative_cartesian_task.side_effect = (
       _make_mock_node_builder("Move Relative")
+    )
+    self.robot.build_preplan_task.side_effect = _make_mock_node_builder(
+      "Plan Moves"
     )
     self.robot.build_move_to_contact_task.side_effect = _make_mock_node_builder(
       "Move Contact"
@@ -579,20 +583,40 @@ class BehaviorsTest(absltest.TestCase):
     self,
   ):
     self.config = load_app_config("configs/lab_bb_01/app_config.yaml")
+    self.config = dataclasses.replace(
+      self.config,
+      grasp=dataclasses.replace(
+        self.config.grasp,
+        antipodal_mesh=dataclasses.replace(
+          self.config.grasp.antipodal_mesh, pregrasp_distance_m=0.17
+        ),
+      ),
+    )
     planner = _FakeGraspPlanner()
     planner.uses_contact_touchdown = False
-    with mock.patch(
-      "src.behaviors.return_infeed.create_seated_approach_tasks",
-      wraps=create_seated_approach_tasks,
-    ) as seating:
+    with (
+      mock.patch(
+        "src.behaviors.return_infeed.create_seated_approach_tasks",
+        wraps=create_seated_approach_tasks,
+      ) as seating,
+      mock.patch.object(
+        return_infeed,
+        "_python_script_task",
+        wraps=return_infeed._python_script_task,
+      ) as script_task,
+    ):
       tree = build_return_to_infeed_subtree(
         self.robot, self.gripper, self.config, grasp_planner=planner
       )
-    self.assertEqual(tree.children[0].name, "0. Shift Return Placement Frame")
+    placement = tree.children[0].child.children
+    self.assertEqual(placement[0].name, "0. Shift Return Placement Frame")
     self.assertIn(
       "update_mesh_return_frames(context, params)",
-      tree.children[1].proto.task.execute_code.python_code.function_body,
+      placement[1].proto.task.execute_code.python_code.function_body,
     )
+    mesh_return = script_task.call_args.args
+    self.assertEqual(mesh_return[1], "update_mesh_return_frames")
+    self.assertIn(("double", "pregrasp_distance_m", 0.17), mesh_return[2])
     args = seating.call_args.kwargs
     self.assertEqual(args["frame_name"], "grasp_return")
     self.assertAlmostEqual(args["touchdown"].standoff_m, 0.05)
@@ -613,11 +637,28 @@ class BehaviorsTest(absltest.TestCase):
 
     self.assertIsNotNone(return_subtree)
     self.assertEqual(len(return_subtree.children), 7)
-    shift_node = return_subtree.children[0]
+    retry_node, entry_node, standoff_node = return_subtree.children[:3]
+    # A placement whose approach cannot be planned is redrawn, up to
+    # `max_tries` times. The arm only moves after the retry.
+    self.assertIsInstance(retry_node, bt.Retry)
+    self.assertEqual(retry_node.max_tries, 10)
+    shift_node, plan_node = retry_node.child.children
+    self.assertEqual(plan_node.name, "Plan Return Placement Approach")
+    self.robot.build_preplan_task.assert_called_once_with(
+      [entry_node, standoff_node], name="Plan Return Placement Approach"
+    )
     self.assertEqual(shift_node.name, "0. Shift Return Placement Frame")
     self.assertIn(
       "randomize_placement_frame(context, params)",
       shift_node.proto.task.execute_code.python_code.function_body,
+    )
+    self.assertEqual(
+      entry_node.name,
+      "Blended Transit to Infeed Placement (transit -> pre_grasp)",
+    )
+    self.assertEqual(
+      standoff_node.name,
+      "Return Infeed: Linear Approach to Standoff (root/grasp)",
     )
     self.assertEqual(self.robot.build_move_blended_cartesian_task.call_count, 2)
     self.robot.build_detach_object_task.assert_called_once_with(
@@ -1167,6 +1208,11 @@ _INTRINSIC_CORE_SKILL_SPECS: dict[
       "world_service": ["intrinsic_proto.world.ObjectWorldService"],
     },
   ),
+  "ai.intrinsic.preplan_motion": (
+    "PreplanMotionParams",
+    "Empty",
+    {"robot": ["Icon2PositionPart"]},
+  ),
   "ai.intrinsic.move_to_contact": (
     "MoveToContactParams",
     "MoveToContactResult",
@@ -1626,6 +1672,40 @@ class HermeticSolutionAndBehaviorTreeContractTest(absltest.TestCase):
           self.assertIn(
             "estimates[0].root_t_target.", assignment_map[pose_field]
           )
+
+  def test_tier1_return_plans_the_moves_it_then_executes(self) -> None:
+    for config_path in (
+      "configs/omts/app_config.yaml",
+      "configs/lab_bb_01/app_config.yaml",
+    ):
+      with self.subTest(config_path=config_path):
+        _, bt_proto = self._build_real_tree_for_config(config_path)
+        calls = [
+          node.task.call_behavior
+          for node in _iter_tree_nodes(bt_proto.root)
+          if node.HasField("task") and node.task.HasField("call_behavior")
+        ]
+        (index,) = [
+          i
+          for i, call in enumerate(calls)
+          if call.skill_id == "ai.intrinsic.preplan_motion"
+        ]
+        skills = self.skill_infos["ai.intrinsic.preplan_motion"]
+        planned = skills.create_param_message()
+        self.assertTrue(calls[index].parameters.Unpack(planned))
+        executed = []
+        for call in calls[index + 1 : index + 3]:
+          params = self.skill_infos[call.skill_id].create_param_message()
+          self.assertTrue(call.parameters.Unpack(params))
+          self.assertNotEmpty(params.motion_segments)
+          executed.append(params.SerializeToString(deterministic=True))
+        self.assertEqual(
+          [
+            skill.move_robot.SerializeToString(deterministic=True)
+            for skill in planned.skills
+          ],
+          executed,
+        )
 
   def test_tier1_proto_builder_handles_field_metadata_options_and_maps(
     self,

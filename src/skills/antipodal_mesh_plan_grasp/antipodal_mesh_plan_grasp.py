@@ -14,6 +14,8 @@
 
 """Skill that plans a mesh grasp and checks it with the motion planner."""
 
+import dataclasses
+
 import grpc
 import numpy as np
 from absl import logging
@@ -31,6 +33,7 @@ from intrinsic.skills.python import skill_interface
 from intrinsic.world.proto import collision_settings_pb2
 
 from src.grasping import candidates
+from src.grasping import params as params_lib
 from src.skills.antipodal_mesh_plan_grasp import antipodal_mesh_plan_grasp_pb2
 from src.utils.math_utils import create_transform_node_ref
 
@@ -39,6 +42,9 @@ NO_FEASIBLE_GRASP = 10400
 
 # Object World name for the geometry an entity is rendered with.
 _VISUAL_GEOMETRY = "Intrinsic_Visual"
+
+# A half-turn about tool-local Z exchanges the jaws without moving the TCP.
+_JAW_SWAP = np.diag([-1.0, -1.0, 1.0, 1.0])
 
 
 def _value(params, field, default):
@@ -57,6 +63,10 @@ def _gripper(params):
     min_width_m=params.jaw_min_width_m,
     max_width_m=params.jaw_max_width_m,
     contact_depth_m=params.jaw_contact_depth_m,
+    pad_width_m=_value(params, "jaw_pad_width_m", 0.0),
+    pad_overhang_m=_value(params, "jaw_pad_overhang_m", 0.0),
+    finger_thickness_m=_value(params, "jaw_finger_thickness_m", 0.0),
+    finger_reach_m=_value(params, "jaw_finger_reach_m", 0.0),
   )
 
 
@@ -77,7 +87,9 @@ def _matrix(transform):
   return matrix
 
 
-def workpiece_mesh(workpiece, geometry_service):
+def workpiece_mesh(
+  workpiece, geometry_service, max_triangles=params_lib.MAX_TRIANGLES
+):
   """Returns the visual mesh of an Object World object in its own frame."""
   proto = workpiece.proto
   vertices, triangles = [], []
@@ -113,7 +125,9 @@ def workpiece_mesh(workpiece, geometry_service):
   if not vertices:
     raise ValueError(f"{proto.name} has no visual mesh.")
   return candidates.validate_mesh(
-    np.concatenate(vertices), np.concatenate(triangles)
+    np.concatenate(vertices),
+    np.concatenate(triangles),
+    max_triangles=max_triangles,
   )
 
 
@@ -127,6 +141,13 @@ class AntipodalMeshPlanGrasp(skill_interface.Skill):
   def execute(self, request, context):
     params = request.params
     gripper = _gripper(params)
+    search = candidates.SearchParams(
+      **{
+        field: getattr(params, field)
+        for field in params_lib.SEARCH_FIELDS
+        if params.HasField(field)
+      }
+    )
     world = context.object_world
     root = world.root
     workpiece = world.get_object(params.workpiece_object)
@@ -135,7 +156,9 @@ class AntipodalMeshPlanGrasp(skill_interface.Skill):
       root, world.get_frame(params.tool_frame, params.tool_object)
     ).matrix4x4()
 
-    vertices, triangles = workpiece_mesh(workpiece, context.geometry_service)
+    vertices, triangles = workpiece_mesh(
+      workpiece, context.geometry_service, max_triangles=search.max_triangles
+    )
     logging.info(
       "Workpiece mesh: %d triangles, extent %s m.",
       len(triangles),
@@ -150,6 +173,7 @@ class AntipodalMeshPlanGrasp(skill_interface.Skill):
       max_tilt_deg=_value(params, "max_approach_tilt_deg", 10.0),
       edge_margin_m=_value(params, "contact_edge_margin_m", 0.005),
       preferred_jaw_axis=world_t_tool[:3, 0],
+      search=search,
     )
     settings = collision_settings_pb2.CollisionSettings(
       minimum_margin=_value(params, "collision_margin_m", 0.002)
@@ -161,10 +185,18 @@ class AntipodalMeshPlanGrasp(skill_interface.Skill):
         world.world_id, params.motion_planner_service
       )
     planner = planner or context.motion_planner
-    checked = found[: _value(params, "max_checked_candidates", 10)]
-    for index, candidate in enumerate(checked, 1):
+    for index, candidate in enumerate(found, 1):
       if not self._feasible(planner, params, candidate, settings):
-        continue
+        candidate = dataclasses.replace(
+          candidate,
+          grasp=candidate.grasp @ _JAW_SWAP,
+          pregrasp=candidate.pregrasp @ _JAW_SWAP,
+        )
+        if not self._feasible(planner, params, candidate, settings):
+          continue
+        logging.info(
+          "Mesh grasp %d reachable only with the jaws swapped.", index
+        )
       grasp = data_types.Pose3.from_matrix4x4(candidate.grasp)
       for frame, parent_frame, transform in (
         (params.grasp_frame, None, grasp),
@@ -205,7 +237,7 @@ class AntipodalMeshPlanGrasp(skill_interface.Skill):
       )
     raise skill_interface.SkillError(
       NO_FEASIBLE_GRASP,
-      f"None of the {len(checked)} checked mesh grasps ({len(found)} found) "
+      f"None of the {len(found)} checked mesh grasps "
       "is reachable without collision.",
     )
 

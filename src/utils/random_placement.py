@@ -20,6 +20,8 @@ from typing import Any
 def randomize_placement_frame(context: Any, params: Any) -> None:
   """Shifts the return frame to a random position within a bounding box centered at a fixed position.
 
+  The yaw is drawn around `return_center_rz_degrees`. Z and the tilt are kept.
+
   Args:
       context: SBL BT PythonScript execution context providing `object_world`.
       params: Dynamic parameters protobuf containing shift configuration.
@@ -28,6 +30,7 @@ def randomize_placement_frame(context: Any, params: Any) -> None:
   frame_name = params.frame_name
   return_center_x = params.return_center_x
   return_center_y = params.return_center_y
+  return_center_rz_degrees = params.return_center_rz_degrees
   return_bounds_x = params.return_bounds_x
   return_bounds_y = params.return_bounds_y
   return_bounds_rz_degrees = params.return_bounds_rz_degrees
@@ -41,7 +44,7 @@ def randomize_placement_frame(context: Any, params: Any) -> None:
   parent_obj = getattr(world, parent_object, getattr(world, "root", None))
   frame_node = getattr(parent_obj, frame_name)
 
-  # Get current transform to preserve Z and orientation
+  # Get current transform to preserve Z and tilt
   parent_t_frame = world.get_transform(parent_obj, frame_node)
   pos = parent_t_frame.translation
   rot = parent_t_frame.rotation
@@ -67,7 +70,12 @@ def randomize_placement_frame(context: Any, params: Any) -> None:
   shift_rz_degrees = max(
     [random.uniform(-half_bound_rz, half_bound_rz) for _ in range(5)], key=abs
   )
-  shift_rz_radians = math.radians(shift_rz_degrees)
+  # Turn from the current yaw to the drawn one, so that the rotations of earlier
+  # returns and retries do not add up.
+  tool_x = parent_t_frame.matrix4x4()[:3, 0]
+  shift_rz_radians = math.radians(
+    return_center_rz_degrees + shift_rz_degrees
+  ) - math.atan2(tool_x[1], tool_x[0])
 
   shift_rotation = data_types.Rotation3.from_euler_angles(
     rpy_radians=[0, 0, shift_rz_radians]

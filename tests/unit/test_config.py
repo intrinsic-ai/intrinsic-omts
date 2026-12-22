@@ -26,9 +26,11 @@ from intrinsic.solutions import execution
 
 from src import main as omts_main
 from src.core.config import (
+  AntipodalMeshConfig,
   AppConfig,
   GraspConfig,
   GripperConfig,
+  ReturnShiftConfig,
   load_app_config,
   load_gripper_jaws,
   with_workpiece,
@@ -151,16 +153,18 @@ class ConfigTest(absltest.TestCase):
       load_app_config(tmp_path)
 
   def test_mesh_planner_gripper_comes_from_the_catalogue(self):
-    config = load_app_config("configs/omts/app_config.yaml")
-    self.assertEqual(
-      config.grasp.antipodal_mesh_jaws, load_gripper_jaws("robotiq_hande")
-    )
+    for cell in ("omts", "lab_bb_01"):
+      with self.subTest(cell=cell):
+        config = load_app_config(f"configs/{cell}/app_config.yaml")
+        self.assertEqual(
+          config.grasp.antipodal_mesh.jaws, load_gripper_jaws("robotiq_hande")
+        )
 
   def test_unknown_mesh_planner_gripper_fails_loudly(self):
     raw = yaml.safe_load(
       pathlib.Path("configs/omts/app_config.yaml").read_text(encoding="utf-8")
     )
-    raw["grasp"]["antipodal_mesh_gripper"] = "hande"
+    raw["grasp"]["antipodal_mesh"]["gripper"] = "hande"
     with tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False) as tmp:
       yaml.safe_dump(raw, tmp)
       tmp_path = tmp.name
@@ -172,13 +176,33 @@ class ConfigTest(absltest.TestCase):
     raw = yaml.safe_load(
       pathlib.Path("configs/omts/app_config.yaml").read_text(encoding="utf-8")
     )
-    raw["grasp"]["antipodal_mesh_jaws"] = {"min_width_m": 0.01}
-    with tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False) as tmp:
-      yaml.safe_dump(raw, tmp)
-      tmp_path = tmp.name
+    with tempfile.TemporaryDirectory() as directory:
+      path = pathlib.Path(directory) / "app_config.yaml"
+      for jaws in ({"min_width_m": 0.01}, None):
+        with self.subTest(jaws=jaws):
+          raw["grasp"]["antipodal_mesh"]["jaws"] = jaws
+          path.write_text(yaml.safe_dump(raw), encoding="utf-8")
+          with self.assertRaisesRegex(
+            ValueError,
+            r"Set grasp\.antipodal_mesh\.gripper .* instead of "
+            r"grasp\.antipodal_mesh\.jaws",
+          ):
+            load_app_config(path)
 
-    with self.assertRaisesRegex(ValueError, "antipodal_mesh_gripper"):
-      load_app_config(tmp_path)
+  def test_antipodal_mesh_must_be_a_mapping(self):
+    raw = yaml.safe_load(
+      pathlib.Path("configs/omts/app_config.yaml").read_text(encoding="utf-8")
+    )
+    with tempfile.TemporaryDirectory() as directory:
+      path = pathlib.Path(directory) / "app_config.yaml"
+      for mesh in (None, 3):
+        with self.subTest(mesh=mesh):
+          raw["grasp"]["antipodal_mesh"] = mesh
+          path.write_text(yaml.safe_dump(raw), encoding="utf-8")
+          with self.assertRaisesRegex(
+            ValueError, r"grasp\.antipodal_mesh .* must be a mapping"
+          ):
+            load_app_config(path)
 
   def test_missing_required_section_fails_loudly(self):
     yaml_content = """
@@ -364,9 +388,89 @@ class GraspConfigTest(absltest.TestCase):
       GraspConfig(moveit_settle_seconds=0.0).moveit_settle_seconds, 0.0
     )
 
+  def test_antipodal_mesh_defaults_to_no_gripper(self):
+    self.assertIsNone(GraspConfig().antipodal_mesh.gripper)
+
+  def test_rejects_non_finite_mesh_distances(self):
+    for name in ("pregrasp_distance_m", "contact_edge_margin_m"):
+      for value in (float("nan"), float("inf")):
+        with (
+          self.subTest(name=name, value=value),
+          self.assertRaisesRegex(ValueError, name),
+        ):
+          AntipodalMeshConfig(**{name: value})
+
+  def test_rejects_invalid_return_shift_tries(self):
+    for max_tries in (0, -1, 2.0, True):
+      with (
+        self.subTest(max_tries=max_tries),
+        self.assertRaisesRegex(ValueError, "max_tries"),
+      ):
+        ReturnShiftConfig(
+          center_x=0.25,
+          center_y=0.2,
+          center_rz_degrees=180.0,
+          bounds_x=0.1,
+          bounds_y=0.1,
+          max_tries=max_tries,
+        )
+
   def test_rejects_a_negative_contact_edge_margin(self):
-    with self.assertRaisesRegex(ValueError, "contact_edge_margin_m"):
-      GraspConfig(antipodal_mesh_contact_edge_margin_m=-0.001)
+    with self.assertRaisesRegex(
+      ValueError, r"grasp\.antipodal_mesh\.contact_edge_margin_m"
+    ):
+      AntipodalMeshConfig(contact_edge_margin_m=-0.001)
+
+  def test_rejects_invalid_collision_margins(self):
+    for margin in (-0.001, float("nan")):
+      with (
+        self.subTest(margin=margin),
+        self.assertRaisesRegex(
+          ValueError, r"grasp\.antipodal_mesh\.collision_margin_m"
+        ),
+      ):
+        AntipodalMeshConfig(collision_margin_m=margin)
+
+  def test_app_configs_list_every_mesh_setting(self):
+    expected = {f.name for f in dataclasses.fields(AntipodalMeshConfig)}
+    expected.remove("jaws")
+    for path in (
+      "configs/omts/app_config.yaml",
+      "configs/lab_bb_01/app_config.yaml",
+    ):
+      with self.subTest(path=path):
+        raw = yaml.safe_load(pathlib.Path(path).read_text())
+        self.assertEqual(set(raw["grasp"]["antipodal_mesh"]), expected)
+
+  def test_validates_search_settings_on_load(self):
+    for name, value in (
+      ("friction_cone_half_angle_deg", 95),
+      ("num_samples", "many"),
+    ):
+      with (
+        self.subTest(name=name),
+        self.assertRaisesRegex(ValueError, rf"grasp\.antipodal_mesh\.{name}"),
+      ):
+        self._load_mesh_settings({name: value})
+    config = self._load_mesh_settings({"num_samples": 500})
+    self.assertEqual(config.grasp.antipodal_mesh.num_samples, 500)
+
+  def _load_mesh_settings(self, settings):
+    raw = yaml.safe_load(
+      pathlib.Path("configs/omts/app_config.yaml").read_text()
+    )
+    raw["grasp"]["antipodal_mesh"].update(settings)
+    path = pathlib.Path(self.create_tempdir().full_path) / "app_config.yaml"
+    path.write_text(yaml.safe_dump(raw))
+    return load_app_config(path)
+
+  def test_loads_hand_e_pad_geometry(self):
+    jaws = load_gripper_jaws("robotiq_hande")
+    self.assertEqual(jaws.pad_width_m, 0.021)
+    self.assertEqual(jaws.pad_overhang_m, 0.010)
+    self.assertEqual(jaws.finger_thickness_m, 0.008)
+    self.assertEqual(jaws.finger_reach_m, 0.029)
+    self.assertEqual(jaws.contact_depth_m, 0.022)
 
 
 class GraspPlannerFactoryTest(absltest.TestCase):
@@ -452,6 +556,28 @@ class WithWorkpieceTest(absltest.TestCase):
       banana.vision.pose_estimator_id, "ai.intrinsic.banana_estimator_text"
     )
     self.assertEqual(banana.frames, lab.frames)
+
+  def test_names_the_scanned_banana_and_its_estimator(self):
+    lab = load_app_config("configs/lab_bb_01/app_config.yaml")
+    banana = with_workpiece(lab, "banana_scanned")
+    self.assertEqual(
+      banana.vision.scene_object_id, "ai.intrinsic.banana_scanned"
+    )
+    self.assertEqual(
+      banana.vision.pose_estimator_id,
+      "ai.intrinsic.banana_scanned_estimator_text",
+    )
+
+  def test_names_the_scanned_pliers_and_their_estimator(self):
+    lab = load_app_config("configs/lab_bb_01/app_config.yaml")
+    pliers = with_workpiece(lab, "pliers_scanned")
+    self.assertEqual(
+      pliers.vision.scene_object_id, "ai.intrinsic.pliers_scanned"
+    )
+    self.assertEqual(
+      pliers.vision.pose_estimator_id,
+      "ai.intrinsic.pliers_scanned_estimator_text",
+    )
 
   def test_shipped_raw_stock_follows_the_naming(self):
     lab = load_app_config("configs/lab_bb_01/app_config.yaml")

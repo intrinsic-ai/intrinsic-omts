@@ -293,81 +293,6 @@ class DynamicFrameCalculatorTest(absltest.TestCase):
     self.assertAlmostEqual(float(q.z), 0.0, places=5)
     self.assertAlmostEqual(float(q.w), 0.0, places=5)
 
-  def test_randomize_placement_frame_shifts_pregrasp_and_grasp_in_lockstep(
-    self,
-  ) -> None:
-    """Verifies pre_grasp and grasp receive identical XY/RZ shifts."""
-    mock_world = mock.MagicMock()
-    mock_root = mock.MagicMock()
-    mock_world.root = mock_root
-
-    pregrasp_initial = data_types.Pose3(
-      data_types.Rotation3(data_types.Quaternion([1.0, 0.0, 0.0, 0.0])),
-      [0.30, -0.20, 1.13],
-    )
-    grasp_initial = data_types.Pose3(
-      data_types.Rotation3(data_types.Quaternion([1.0, 0.0, 0.0, 0.0])),
-      [0.30, -0.20, 1.05],
-    )
-
-    def _get_transform(node_a: Any, node_b: Any) -> data_types.Pose3:
-      del node_a
-      if node_b is mock_root.pre_grasp:
-        return pregrasp_initial
-      if node_b is mock_root.grasp:
-        return grasp_initial
-      raise AssertionError(f"Unexpected node_b: {node_b}")
-
-    mock_world.get_transform.side_effect = _get_transform
-    context = mock.MagicMock()
-    context.object_world = mock_world
-
-    params = _make_params(
-      parent_object="root",
-      frame_name="pre_grasp",
-      return_center_x=0.4,
-      return_center_y=0.0,
-      return_bounds_x=0.02,
-      return_bounds_y=0.04,
-      return_bounds_rz_degrees=20.0,
-      grasp_frame_name="grasp",
-    )
-    randomize_placement_frame(context, params)
-
-    self.assertEqual(mock_world.update_transform.call_count, 2)
-    updated_poses = {
-      call.kwargs["node_b"]: call.kwargs["a_t_b"]
-      for call in mock_world.update_transform.call_args_list
-    }
-    pregrasp_updated = updated_poses[mock_root.pre_grasp]
-    grasp_updated = updated_poses[mock_root.grasp]
-
-    self.assertAlmostEqual(
-      float(pregrasp_updated.translation[0]),
-      float(grasp_updated.translation[0]),
-      places=6,
-    )
-    self.assertAlmostEqual(
-      float(pregrasp_updated.translation[1]),
-      float(grasp_updated.translation[1]),
-      places=6,
-    )
-    self.assertGreaterEqual(float(pregrasp_updated.translation[0]), 0.39)
-    self.assertLessEqual(float(pregrasp_updated.translation[0]), 0.41)
-    self.assertGreaterEqual(float(pregrasp_updated.translation[1]), -0.02)
-    self.assertLessEqual(float(pregrasp_updated.translation[1]), 0.02)
-    self.assertAlmostEqual(
-      float(pregrasp_updated.translation[2]), 1.13, places=6
-    )
-    self.assertAlmostEqual(float(grasp_updated.translation[2]), 1.05, places=6)
-
-    q_pre = pregrasp_updated.rotation.quaternion
-    q_grasp = grasp_updated.rotation.quaternion
-    self.assertAlmostEqual(float(q_pre.x), float(q_grasp.x), places=6)
-    self.assertAlmostEqual(float(q_pre.y), float(q_grasp.y), places=6)
-    self.assertAlmostEqual(float(q_pre.z), float(q_grasp.z), places=6)
-    self.assertAlmostEqual(float(q_pre.w), float(q_grasp.w), places=6)
-
   def test_publish_grasp_frames_false_still_updates_workpiece_pose(
     self,
   ) -> None:
@@ -449,6 +374,70 @@ class DynamicFrameCalculatorTest(absltest.TestCase):
     calculate_and_update_dynamic_frames(context, _LegacyParams())
 
     self.assertEqual(mock_world.create_frame.call_count, 2)
+
+
+class _FrameWorld:
+  """Stores frame poses on a single parent so scripts read what they wrote."""
+
+  def __init__(self, poses: dict[str, data_types.Pose3]) -> None:
+    self.poses = dict(poses)
+    self.root = mock.MagicMock()
+    self.root.frame_names = list(poses)
+
+  def _name(self, node: Any) -> str:
+    return next(
+      n for n in self.root.frame_names if getattr(self.root, n) is node
+    )
+
+  def get_transform(self, node_a: Any, node_b: Any) -> data_types.Pose3:
+    del node_a
+    return self.poses[self._name(node_b)]
+
+  def update_transform(self, node_a: Any, node_b: Any, a_t_b: Any) -> None:
+    del node_a
+    self.poses[self._name(node_b)] = a_t_b
+
+
+class ReturnPlacementTest(absltest.TestCase):
+  def test_every_draw_stays_around_the_configured_center(self) -> None:
+    """Draws never build on the last placement, so the part cannot drift."""
+
+    def tilted(yaw_deg: float, z: float) -> data_types.Pose3:
+      # Tool pointing down with a 5 deg tilt, far from the configured yaw.
+      rot = data_types.Rotation3.from_euler_angles(
+        rpy_radians=[math.pi + math.radians(5), 0, math.radians(yaw_deg)]
+      )
+      return data_types.Pose3(rot, [0.9, 0.7, z])
+
+    world = _FrameWorld(
+      {"pre_grasp": tilted(75.0, 1.13), "grasp": tilted(75.0, 1.05)}
+    )
+    params = _make_params(
+      parent_object="root",
+      frame_name="pre_grasp",
+      return_center_x=0.4,
+      return_center_y=0.0,
+      return_center_rz_degrees=180.0,
+      return_bounds_x=0.02,
+      return_bounds_y=0.04,
+      return_bounds_rz_degrees=20.0,
+      grasp_frame_name="grasp",
+    )
+
+    for _ in range(50):
+      randomize_placement_frame(mock.Mock(object_world=world), params)
+      pre_grasp, grasp = world.poses["pre_grasp"], world.poses["grasp"]
+      self.assertTrue(pre_grasp.rotation.almost_equal(grasp.rotation))
+      for pose, z in ((pre_grasp, 1.13), (grasp, 1.05)):
+        m = pose.matrix4x4()
+        yaw = math.degrees(math.atan2(m[1, 0], m[0, 0]))
+        self.assertLessEqual(abs((yaw - 180.0 + 180.0) % 360.0 - 180.0), 10.0)
+        self.assertAlmostEqual(math.degrees(math.acos(-m[2, 2])), 5.0)
+        self.assertAlmostEqual(float(m[2, 3]), z)
+        self.assertLessEqual(abs(m[0, 3] - 0.4), 0.01 + 1e-9)
+        self.assertLessEqual(abs(m[1, 3]), 0.02 + 1e-9)
+        self.assertAlmostEqual(pre_grasp.translation[0], grasp.translation[0])
+        self.assertAlmostEqual(pre_grasp.translation[1], grasp.translation[1])
 
 
 class MeshReturnFramesTest(absltest.TestCase):
