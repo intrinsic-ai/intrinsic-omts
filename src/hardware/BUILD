@@ -34,14 +34,14 @@ py_library(
 )
 
 py_library(
-    name = "robot",
-    srcs = ["robot.py"],
+    name = "motion_backend",
+    srcs = ["motion_backend.py"],
     deps = [
         "//src/core:config",
         "//src/core:types",
         "//src/utils:math_utils",
-        "@intrinsic-core//intrinsic/manipulation/skills/force:move_to_contact_proto_py_pb2",
         "@intrinsic-core//intrinsic_sdk/intrinsic/solutions:behavior_tree",
+        "@intrinsic_apis//intrinsic/icon/proto:joint_space_py_pb2",
         "@intrinsic_apis//intrinsic/math/proto:point_py_pb2",
         "@intrinsic_apis//intrinsic/math/proto:pose_py_pb2",
         "@intrinsic_apis//intrinsic/math/proto:quaternion_py_pb2",
@@ -49,6 +49,33 @@ py_library(
         "@intrinsic_apis//intrinsic/motion_planning/proto/v1:geometric_constraints_py_pb2",
         "@intrinsic_apis//intrinsic/world/proto:collision_action_py_pb2",
         "@intrinsic_apis//intrinsic/world/proto:collision_settings_py_pb2",
+        "@intrinsic_apis//intrinsic/world/proto:object_world_refs_py_pb2",
+    ],
+)
+
+py_library(
+    name = "motion_backend_factory",
+    srcs = ["motion_backend_factory.py"],
+    deps = [
+        ":motion_backend",
+        "//src/core:config",
+        "//src/core:types",
+        "//third_party/intrinsic_moveit:moveit_motion_backend",
+        "@intrinsic-core//intrinsic_sdk/intrinsic/solutions:deployments",
+    ],
+)
+
+py_library(
+    name = "robot",
+    srcs = ["robot.py"],
+    deps = [
+        ":motion_backend",
+        "//src/core:config",
+        "//src/core:types",
+        "//src/utils:math_utils",
+        "@intrinsic-core//intrinsic/manipulation/skills/force:move_to_contact_proto_py_pb2",
+        "@intrinsic-core//intrinsic_sdk/intrinsic/solutions:behavior_tree",
+        "@intrinsic_apis//intrinsic/math/proto:vector3_py_pb2",
         "@intrinsic_apis//intrinsic/world/proto:object_world_refs_py_pb2",
     ],
 )
@@ -100,6 +127,7 @@ py_library(
         ":grasping",
         ":gripper",
         ":machine",
+        ":motion_backend",
         ":robot",
         ":vision",
     ],

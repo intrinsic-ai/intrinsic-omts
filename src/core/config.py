@@ -20,7 +20,7 @@ from typing import Any, TypeVar
 
 import yaml
 
-from src.core.types import GraspPlannerType, Touchdown
+from src.core.types import GraspPlannerType, MotionPlannerType, Touchdown
 
 _T = TypeVar("_T")
 
@@ -363,6 +363,62 @@ class GraspConfig:
 
 
 @dataclasses.dataclass(frozen=True)
+class MotionConfig:
+  """Selects and tunes the motion planning backend for robot arm moves.
+
+  Only `planner` is meaningful for the built-in `'intrinsic'` backend. The
+  remaining fields tune the MoveIt two-stage backend and are ignored otherwise.
+
+  Attributes:
+      planner: Motion planner backend (`'intrinsic'` or `'moveit'`).
+      moveit_group_name: MoveIt planning group for the robot arm.
+      moveit_tool_frame_name: MoveIt SRDF link used as the moving TCP.
+      moveit_timeout_ms: Motion planning timeout in milliseconds.
+      moveit_retry_attempts: Maximum plan-and-execute attempts in `bt.Retry`.
+      blending_radius_rad: Corner blending radius in radians passed to
+        `execute_geometric_trajectory`.
+  """
+
+  planner: str = MotionPlannerType.INTRINSIC.value
+  moveit_group_name: str = "ur_manipulator"
+  moveit_tool_frame_name: str = "hande_tcp"
+  moveit_timeout_ms: float = 15000.0
+  moveit_retry_attempts: int = 2
+  blending_radius_rad: float = 0.05
+
+  def __post_init__(self) -> None:
+    valid = sorted(member.value for member in MotionPlannerType)
+    if self.planner not in valid:
+      raise ValueError(
+        f"Unsupported motion planner '{self.planner}' in section 'motion'. "
+        f"Expected one of {valid}."
+      )
+    if not self.moveit_group_name.strip():
+      raise ValueError("moveit_group_name must not be empty.")
+    if not self.moveit_tool_frame_name.strip():
+      raise ValueError("moveit_tool_frame_name must not be empty.")
+    if self.moveit_timeout_ms <= 0.0:
+      raise ValueError(
+        f"moveit_timeout_ms must be positive, got {self.moveit_timeout_ms}."
+      )
+    if self.moveit_retry_attempts < 1:
+      raise ValueError(
+        "moveit_retry_attempts must be at least 1, got "
+        f"{self.moveit_retry_attempts}."
+      )
+    if self.blending_radius_rad < 0.0:
+      raise ValueError(
+        "blending_radius_rad must not be negative, got "
+        f"{self.blending_radius_rad}."
+      )
+
+  @property
+  def planner_type(self) -> MotionPlannerType:
+    """Returns `planner` as its enum member."""
+    return MotionPlannerType(self.planner)
+
+
+@dataclasses.dataclass(frozen=True)
 class AppConfig:
   """Top-level configuration for a machine tending cell deployment.
 
@@ -376,6 +432,8 @@ class AppConfig:
       machine: Optional CNC enclosure, vise, and handshake configuration.
       grasp: Grasp planner selection. Defaults to the built-in cuboid-center
         planner when the section is omitted.
+      motion: Motion planner selection. Defaults to the built-in Intrinsic
+        planner when the section is omitted.
   """
 
   cell_name: str
@@ -386,6 +444,7 @@ class AppConfig:
   cycle: CycleConfig
   machine: MachineConfig | None = None
   grasp: GraspConfig = dataclasses.field(default_factory=GraspConfig)
+  motion: MotionConfig = dataclasses.field(default_factory=MotionConfig)
 
   @property
   def pick_touchdown(self) -> Touchdown:
@@ -557,6 +616,11 @@ def load_app_config(path: str | pathlib.Path) -> AppConfig:
         grasp_config.antipodal_mesh_gripper
       ),
     )
+  motion_config = (
+    _construct_section(MotionConfig, raw_data, "motion", file_path)
+    if "motion" in raw_data and raw_data["motion"] is not None
+    else MotionConfig()
+  )
 
   return AppConfig(
     cell_name=str(raw_data["cell_name"]),
@@ -567,6 +631,7 @@ def load_app_config(path: str | pathlib.Path) -> AppConfig:
     frames=_construct_section(FramesConfig, raw_data, "frames", file_path),
     cycle=_construct_section(CycleConfig, raw_data, "cycle", file_path),
     grasp=grasp_config,
+    motion=motion_config,
   )
 
 

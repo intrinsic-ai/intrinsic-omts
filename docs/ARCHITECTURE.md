@@ -59,8 +59,9 @@ flowchart LR
 2. **Strict Typed YAML Configuration**:
    Cell parameters live in `configs/<cell>/app_config.yaml` and parse into
    frozen dataclasses (`AppConfig`, `RobotConfig`, `GripperConfig`,
-   `MachineConfig`, `VisionConfig`, `FramesConfig`, `CycleConfig`). Missing
-   required keys fail immediately with `KeyError`.
+   `MachineConfig`, `VisionConfig`, `FramesConfig`, `CycleConfig`,
+   `GraspConfig`, `MotionConfig`). Missing required keys fail immediately with
+   `KeyError`.
 3. **Optional Hardware Subsystems Across Cells**:
    `AppConfig.machine` is `MachineConfig | None`. Cells with a CNC enclosure
    and pneumatic vise (`omts`) define `machine:`; cells without CNC hardware
@@ -148,6 +149,20 @@ Exactly one of the two writes those frames on any given run, so a planner
 failure can never leave a stale heuristic grasp in the world. Everything
 downstream of the pick reads only `root/grasp` and `root/pre_grasp` and is
 therefore identical either way.
+
+### Motion backends
+
+`Robot` delegates collision-free arm moves (joint, Cartesian, blended, and
+relative) to a [`MotionBackendInterface`](../src/hardware/motion_backend.py)
+created by [`create_motion_backend`](../src/hardware/motion_backend_factory.py),
+selected via `motion.planner` in `app_config.yaml` or `--motion_planner` on
+`//src:omts_app`. Compliant touchdowns (`move_to_contact`) and object
+attachments stay directly on `Robot`.
+
+| Backend | Skills Executed |
+| :--- | :--- |
+| `intrinsic` (default) | `DefaultMotionBackend` invokes `ai.intrinsic.move_robot`. |
+| `moveit` | `MoveItTwoStageMotionBackend` runs `ai.intrinsic.moveit_plan_motion_skill` (generates a geometric motion plan) followed by `ai.intrinsic.execute_geometric_trajectory` (time-parameterizes the geometric path and executes it on the ICON controller). See [`third_party/intrinsic_moveit/README.md`](../third_party/intrinsic_moveit/README.md) for architecture, sideloading, YAML tuning, and v1 limits. |
 
 ---
 
@@ -282,3 +297,12 @@ flowchart TB
 | `ai.intrinsic.executive:18201` (Resource reservation conflict) | `update_world` executed concurrently with `move_robot` inside a `bt.Parallel` node. | Keep door/vise actuation (`update_world`) in a sequential `bt.Sequence` before `move_robot`. |
 | `ai.intrinsic.executive:13001` (`PROTECTIVE_STOP`) | Robot exceeded wrench limits or wrist joint 6 wrapped during approach. | Clear protective stop on teach pendant; ensure compliant `move_to_contact` is used for surface seating and geodesic quaternion selection is active. |
 | `ai.intrinsic.move_robot:10601` (`Frame does not exist`) | Target frame missing from active `ObjectWorld`. | Run `bazel run //tools/world:apply_scene_updates -- --address=localhost:17080` to populate cell scene frames. |
+| `ai.intrinsic.execute_geometric_trajectory:10101` (`Start Position Drift Error`) | Robot moved beyond `max_start_position_deviation_rad` (default `0.1` rad) between planning and execution. | Replan from the live pose (handled automatically when `motion.moveit_retry_attempts > 1`). |
+| `ai.intrinsic.execute_geometric_trajectory:10201` (`Collision Validation Error`) | Smoothed trajectory collides with Object World geometry even after blend-radius tightening. | Inspect colliding links in the error report, check `camera_mount` / scene obstacles, or replan. |
+| `ai.intrinsic.execute_geometric_trajectory:10501` (`Joint Limit Error`) | Waypoint violates ICON joint application limits or `joint_limits_override`. | Verify planner joint limits match Object World `joint_application_limits`. |
+| `ai.intrinsic.execute_geometric_trajectory:10601` (`Time Parameterization Error`) | TOPP-RA failed to parameterize the geometric path. | Inspect waypoint spacing, dynamic limits, and duplicate consecutive waypoints. |
+| `ai.intrinsic.execute_geometric_trajectory:10701` (`ICON Execution Error`) | ICON rejected or faulted during trajectory tracking or settling. | Inspect ICON controller status (`inctl icon status --instance_name=icon --address=localhost:17080`) and clear faults if needed. |
+
+For `ai.intrinsic.moveit_plan_motion_skill` error codes (`10201`–`10701`) and
+MoveIt planning diagnostics, see
+[`third_party/intrinsic_moveit/README.md`](../third_party/intrinsic_moveit/README.md#troubleshooting).

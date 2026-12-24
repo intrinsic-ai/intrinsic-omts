@@ -29,13 +29,19 @@ from src.core.config import (
   AppConfig,
   GraspConfig,
   GripperConfig,
+  MotionConfig,
   load_app_config,
   load_gripper_jaws,
   with_workpiece,
 )
-from src.core.types import GraspPlannerType, SimulationMode
+from src.core.types import GraspPlannerType, MotionPlannerType, SimulationMode
 from src.hardware.grasp_planners import create_grasp_planner
 from src.hardware.grasping import GraspPlannerInterface
+from src.hardware.motion_backend import (
+  DefaultMotionBackend,
+  MotionBackendInterface,
+)
+from src.hardware.motion_backend_factory import create_motion_backend
 
 
 class ConfigTest(absltest.TestCase):
@@ -539,6 +545,161 @@ class GraspPlannerSelectionTest(absltest.TestCase):
       mock_factory.call_args.kwargs["planner_type"],
       GraspPlannerType.CUBOID_CENTER,
     )
+
+
+class MotionConfigTest(absltest.TestCase):
+  """Unit tests for the `MotionConfig` dataclass and YAML loading."""
+
+  def test_defaults_to_intrinsic(self) -> None:
+    config = MotionConfig()
+    self.assertEqual(config.planner_type, MotionPlannerType.INTRINSIC)
+    self.assertEqual(config.moveit_retry_attempts, 2)
+    self.assertAlmostEqual(config.blending_radius_rad, 0.05)
+
+  def test_omitted_motion_section_defaults_to_intrinsic(self) -> None:
+    raw = yaml.safe_load(
+      pathlib.Path("configs/omts/app_config.yaml").read_text(encoding="utf-8")
+    )
+    raw.pop("motion", None)
+    with tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False) as tmp:
+      yaml.safe_dump(raw, tmp)
+      tmp_path = tmp.name
+
+    config = load_app_config(tmp_path)
+    self.assertEqual(config.motion.planner_type, MotionPlannerType.INTRINSIC)
+
+  def test_shipped_cell_configs_default_to_intrinsic(self) -> None:
+    for path in (
+      "configs/omts/app_config.yaml",
+      "configs/lab_bb_01/app_config.yaml",
+    ):
+      with self.subTest(path=path):
+        config = load_app_config(path)
+        self.assertEqual(
+          config.motion.planner_type, MotionPlannerType.INTRINSIC
+        )
+        self.assertEqual(config.motion.moveit_group_name, "ur_manipulator")
+        self.assertEqual(config.motion.moveit_tool_frame_name, "hande_tcp")
+
+  def test_validates_all_field_bounds(self) -> None:
+    with self.assertRaisesRegex(ValueError, "section 'motion'"):
+      MotionConfig(planner="unknown")
+    with self.assertRaisesRegex(ValueError, "moveit_retry_attempts"):
+      MotionConfig(moveit_retry_attempts=0)
+    with self.assertRaisesRegex(ValueError, "moveit_group_name"):
+      MotionConfig(moveit_group_name="")
+    with self.assertRaisesRegex(ValueError, "moveit_group_name"):
+      MotionConfig(moveit_group_name="   ")
+    with self.assertRaisesRegex(ValueError, "moveit_tool_frame_name"):
+      MotionConfig(moveit_tool_frame_name="")
+    with self.assertRaisesRegex(ValueError, "moveit_tool_frame_name"):
+      MotionConfig(moveit_tool_frame_name="  ")
+    with self.assertRaisesRegex(ValueError, "moveit_timeout_ms"):
+      MotionConfig(moveit_timeout_ms=0.0)
+    with self.assertRaisesRegex(ValueError, "moveit_timeout_ms"):
+      MotionConfig(moveit_timeout_ms=-5.0)
+    with self.assertRaisesRegex(ValueError, "blending_radius_rad"):
+      MotionConfig(blending_radius_rad=-0.01)
+
+    boundary_cfg = MotionConfig(
+      moveit_retry_attempts=1,
+      blending_radius_rad=0.0,
+    )
+    self.assertEqual(boundary_cfg.moveit_retry_attempts, 1)
+    self.assertEqual(boundary_cfg.blending_radius_rad, 0.0)
+
+
+class MotionBackendFactoryTest(absltest.TestCase):
+  """Unit tests for `create_motion_backend`."""
+
+  def setUp(self) -> None:
+    super().setUp()
+    self.robot_cfg = load_app_config("configs/omts/app_config.yaml").robot
+
+  def test_intrinsic_returns_default_backend(self) -> None:
+    backend = create_motion_backend(
+      planner_type=MotionPlannerType.INTRINSIC,
+      solution=mock.MagicMock(),
+      robot_config=self.robot_cfg,
+      motion_config=MotionConfig(),
+    )
+    self.assertIsInstance(backend, DefaultMotionBackend)
+
+  def test_moveit_returns_motion_backend_interface(self) -> None:
+    backend = create_motion_backend(
+      planner_type=MotionPlannerType.MOVEIT,
+      solution=mock.MagicMock(),
+      robot_config=self.robot_cfg,
+      motion_config=MotionConfig(planner=MotionPlannerType.MOVEIT.value),
+    )
+    self.assertIsInstance(backend, MotionBackendInterface)
+
+  def test_moveit_forwards_non_default_motion_config_fields(self) -> None:
+    motion_cfg = MotionConfig(
+      planner=MotionPlannerType.MOVEIT.value,
+      moveit_group_name="custom_arm",
+      moveit_tool_frame_name="custom_tcp",
+      moveit_timeout_ms=9500.0,
+      moveit_retry_attempts=4,
+      blending_radius_rad=0.12,
+    )
+    backend = create_motion_backend(
+      planner_type=MotionPlannerType.MOVEIT,
+      solution=mock.MagicMock(),
+      robot_config=self.robot_cfg,
+      motion_config=motion_cfg,
+    )
+    self.assertEqual(backend._group_name, "custom_arm")
+    self.assertEqual(backend._tool_frame_name, "custom_tcp")
+    self.assertAlmostEqual(backend._timeout_ms, 9500.0)
+    self.assertEqual(backend._retry_attempts, 4)
+    self.assertAlmostEqual(backend._blending_radius_rad, 0.12)
+
+  def test_unhandled_backend_fails_loudly(self) -> None:
+    with self.assertRaisesRegex(ValueError, "Unhandled motion planner"):
+      create_motion_backend(
+        planner_type=mock.sentinel.future_motion_planner,
+        solution=mock.MagicMock(),
+        robot_config=self.robot_cfg,
+        motion_config=MotionConfig(),
+      )
+
+
+class MotionPlannerSelectionTest(absltest.TestCase):
+  """Tests CLI override precedence for `--motion_planner` in `src/main.py`."""
+
+  @mock.patch("src.main.create_motion_backend")
+  @mock.patch("src.main.deployments.connect")
+  @mock.patch("src.main.build_machine_tending_behavior_tree")
+  def test_cli_override_takes_precedence_over_config(
+    self,
+    mock_build_bt: mock.MagicMock,
+    mock_connect: mock.MagicMock,
+    mock_factory: mock.MagicMock,
+  ) -> None:
+    mock_solution = mock.MagicMock()
+    mock_solution.resources = {
+      "orbbec_camera": mock.MagicMock(),
+      "nvidia_pose_estimator_service": mock.MagicMock(),
+    }
+    mock_connect.return_value = mock_solution
+    mock_build_bt.return_value = mock.MagicMock()
+    custom_backend = mock.MagicMock(spec=MotionBackendInterface)
+    mock_factory.return_value = custom_backend
+
+    config = load_app_config("configs/omts/app_config.yaml")
+    omts_main.run_machine_tending_pipeline(
+      solution_address="localhost:17080",
+      config=config,
+      motion_planner_override=MotionPlannerType.MOVEIT,
+    )
+
+    self.assertIs(
+      mock_factory.call_args.kwargs["planner_type"],
+      MotionPlannerType.MOVEIT,
+    )
+    robot = mock_build_bt.call_args.kwargs["robot"]
+    self.assertIs(robot._motion_backend, custom_backend)
 
 
 if __name__ == "__main__":

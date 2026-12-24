@@ -12,9 +12,9 @@ the machine tending cycle via `solution.executive.run(tree)`.
 | [`main.py`](main.py) | CLI entrypoint (`//src:omts_app`) and pipeline runner (`run_machine_tending_pipeline`). |
 | [`core/`](core/) | Domain models (`Workpiece`, `Tray`, `WorkcellState`), enums (`SimulationMode`, `InfeedMode`), infeed strategies, and strict YAML configuration schema (`AppConfig`). |
 | [`behaviors/`](behaviors/) | Composable Behavior Tree subtrees (`pick`, `load_machine`, `machining`, `unload_machine`, `return_infeed`), reusable motion primitives, and master cycle builder (`machine_tending_bt.py`). |
-| [`hardware/`](hardware/) | Stateless hardware adapters wrapping SBL skills (`Robot`, `RobotiqGripper`, `DioGripper`, `DioCncMachine`, `OrbbecVision`), plus the `GraspPlannerInterface` extension point and its `create_grasp_planner` factory. |
+| [`hardware/`](hardware/) | Stateless hardware adapters wrapping SBL skills (`Robot`, `RobotiqGripper`, `DioGripper`, `DioCncMachine`, `OrbbecVision`), plus `GraspPlannerInterface` / `create_grasp_planner` and `MotionBackendInterface` / `create_motion_backend` extension points. |
 | [`grasping/`](grasping/) | Top-down grasp candidates from a workpiece mesh for the simulation-only `antipodal_mesh` grasp planner. |
-| [`skills/`](skills/) | OMTS's own skills: `antipodal_mesh_plan_grasp` checks mesh grasp candidates with Core's motion planner and writes the grasp frames. |
+| [`skills/`](skills/) | OMTS's own skills: `antipodal_mesh_plan_grasp` checks mesh grasp candidates with Core's motion planner and writes grasp frames, and `execute_geometric_trajectory` smooths, time-parameterizes (TOPP-RA), collision-checks, and executes geometric joint paths on ICON. |
 | [`utils/`](utils/) | Runtime helpers: AST script loader (`load_python_script`), in-tree dynamic grasp frame calculator (`dynamic_frame_calculator.py`), kinematics/world utilities, and execution mode mapping. |
 
 ## Running the Application
@@ -37,13 +37,13 @@ bazel run //src:omts_app -- \
   --num_cycles=3 \
   --simulation_mode=fast_preview
 
-# Override the 'grasp' config section's backend for this run (`//:omts_solution`
-# deploys `moveit_planning_service` automatically; see
-# third_party/intrinsic_moveit/README.md for configuration details).
+# Override the 'grasp' or 'motion' config section's backend for this run (see
+# third_party/intrinsic_moveit/README.md for configuration and sideloading).
 bazel run //src:omts_app -- \
   --address=localhost:17080 \
   --config=configs/omts/app_config.yaml \
-  --grasp_planner=moveit
+  --grasp_planner=moveit \
+  --motion_planner=moveit
 ```
 
 ```bash
