@@ -75,8 +75,6 @@ motion:
   moveit_timeout_ms: 15000.0
   moveit_retry_attempts: 2
   blending_radius_rad: 0.05
-  enable_collision_validation: true
-  moveit_settle_seconds: 0.0
 
 cycle:
   num_cycles: 1

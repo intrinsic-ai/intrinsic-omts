@@ -51,7 +51,7 @@ from src.core.types import InfeedMode, MotionPlannerType
 from src.hardware.grasping import GraspPlannerInterface
 from src.hardware.gripper import DioGripper, GripperInterface, RobotiqGripper
 from src.hardware.machine import CncMachineInterface, DioCncMachine
-from src.hardware.motion_backends import create_motion_backend
+from src.hardware.motion_backend_factory import create_motion_backend
 from src.hardware.robot import Robot
 from src.hardware.vision import OrbbecVision, VisionInterface
 

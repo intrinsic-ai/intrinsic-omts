@@ -4,7 +4,7 @@
 # you may not use this file except in compliance with the License.
 # You may obtain a copy of the License at
 #
-#     http://www.apache.org/licenses/LICENSE-2.0
+#     https://www.apache.org/licenses/LICENSE-2.0
 #
 # Unless required by applicable law or agreed to in writing, software
 # distributed under the License is distributed on an "AS IS" BASIS,
@@ -68,7 +68,5 @@ def create_motion_backend(
       timeout_ms=motion_config.moveit_timeout_ms,
       retry_attempts=motion_config.moveit_retry_attempts,
       blending_radius_rad=motion_config.blending_radius_rad,
-      enable_collision_validation=motion_config.enable_collision_validation,
-      settle_seconds=motion_config.moveit_settle_seconds,
     )
   raise ValueError(f"Unhandled motion planner backend '{planner_type}'.")

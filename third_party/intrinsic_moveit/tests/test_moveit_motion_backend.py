@@ -188,28 +188,6 @@ class MoveItTwoStageMotionBackendTest(absltest.TestCase):
         robot_config=self.robot_config,
         blending_radius_rad=-0.01,
       )
-    with self.assertRaisesRegex(ValueError, "settle_seconds"):
-      MoveItTwoStageMotionBackend(
-        solution=self.solution,
-        robot_config=self.robot_config,
-        settle_seconds=-0.1,
-      )
-
-  def test_rejects_disabled_collision_validation(self) -> None:
-    with self.assertRaisesRegex(ValueError, "enable_collision_validation"):
-      MoveItTwoStageMotionBackend(
-        solution=self.solution,
-        robot_config=self.robot_config,
-        blending_radius_rad=0.05,
-        enable_collision_validation=False,
-      )
-    with self.assertRaisesRegex(ValueError, "enable_collision_validation"):
-      MoveItTwoStageMotionBackend(
-        solution=self.solution,
-        robot_config=self.robot_config,
-        blending_radius_rad=0.0,
-        enable_collision_validation=False,
-      )
 
   def test_joint_move_wraps_plan_and_execute_in_retry(self) -> None:
     node = self.backend.build_move_joint_task("home")
@@ -254,22 +232,15 @@ class MoveItTwoStageMotionBackendTest(absltest.TestCase):
       solution=self.solution,
       robot_config=self.robot_config,
       retry_attempts=1,
+      blending_radius_rad=0.0,
     )
     node = backend.build_move_joint_task("home")
     self.assertIsInstance(node, bt.Sequence)
     self.assertEqual(node.name, "Move to home")
     self.assertLen(node.children, 2)
-
-  def test_settle_seconds_prepends_dwell_task(self) -> None:
-    backend = MoveItTwoStageMotionBackend(
-      solution=self.solution,
-      robot_config=self.robot_config,
-      settle_seconds=0.25,
-    )
-    node = backend.build_move_joint_task("home")
-    self.assertIsInstance(node, bt.Retry)
-    self.assertLen(node.child.children, 3)
-    self.assertIn("Settle", node.child.children[0].name)
+    exec_kwargs = self.execute_skill.call_args.kwargs
+    self.assertEqual(exec_kwargs["blending_radius_rad"], 0.0)
+    self.assertTrue(exec_kwargs["enable_collision_validation"])
 
   def test_cartesian_move_forwards_offset_and_collision_settings(self) -> None:
     node = self.backend.build_move_cartesian_task(

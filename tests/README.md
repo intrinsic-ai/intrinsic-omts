@@ -6,20 +6,24 @@ validation, SBL Behavior Tree structure, hardware adapters, and CLI tools.
 ## Running Tests
 
 ```bash
-# Run all 20 unit test targets offline (no live cluster or hardware required)
+# Run all first-party Python unit test targets offline (no live cluster or hardware required)
 bazel test //tests/...
 
 # Run a specific test suite with detailed error output
 bazel test --test_output=errors //tests/unit:test_behaviors
+
+# Run C++ execute_geometric_trajectory skill tests and third-party MoveIt tests offline
+bazel test //src/skills/execute_geometric_trajectory:all
+bazel test //third_party/intrinsic_moveit/tests:all
 ```
 
 ## Unit Test Coverage (`tests/unit/`)
 
 | Test Target | Module Under Test | Key Verifications |
 | :--- | :--- | :--- |
-| `test_config` | `src/core/config.py` | Strict YAML loading (`omts`, `lab_bb_01`), missing key rejection, optional `machine` section handling. |
-| `test_behaviors` | `src/behaviors/*.py` | Master BT assembly (`bt.Loop` single/finite/continuous), optional `machine=None` node omission, segment-scoped collision rules, compliant touchdowns, and linear retracts across all 5 subtrees. |
-| `test_hardware_adapters` | `src/hardware/*.py` | `Robot`, `RobotiqGripper`, `DioGripper`, `DioCncMachine`, and `OrbbecVision` skill generation, ADIO capability resolution, and belief-world joint synchronization. |
+| `test_config` | `src/core/config.py` | Strict YAML loading (`omts`, `lab_bb_01`), missing key rejection, optional `machine`, `grasp`, and `motion` (`MotionConfig`) validation. |
+| `test_behaviors` | `src/behaviors/*.py` | Master BT assembly (`bt.Loop` single/finite/continuous), optional `machine=None` node omission, segment-scoped collision rules, compliant touchdowns, linear retracts, and motion skill checks (`move_robot` / `execute_geometric_trajectory`) across all 5 subtrees. |
+| `test_hardware_adapters` | `src/hardware/*.py` | `Robot`, `DefaultMotionBackend`, `create_motion_backend`, `RobotiqGripper`, `DioGripper`, `DioCncMachine`, and `OrbbecVision` skill generation, ADIO capability resolution, and belief-world joint synchronization. |
 | `test_infeed` | `src/core/infeed.py` | `PerceptionInfeedStrategy` and `GridInfeedStrategy` part acquisition lifecycle. |
 | `test_tray` | `src/core/tray.py` | Row-major slot iteration, pitch offset math, and slot occupancy transitions. |
 | `test_workpiece` | `src/core/workpiece.py` | Workpiece state machine transitions (`RAW` through `INSPECTED_OK`/`REJECTED`). |

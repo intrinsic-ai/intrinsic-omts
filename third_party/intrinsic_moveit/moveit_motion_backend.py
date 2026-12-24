@@ -50,7 +50,6 @@ from src.utils.math_utils import (
   describe_motion_types,
   normalize_motion_types,
 )
-from src.utils.script_utils import create_dwell_task
 
 DEFAULT_PLAN_SKILL_NAME = "moveit_plan_motion_skill"
 DEFAULT_EXECUTE_SKILL_NAME = "execute_geometric_trajectory"
@@ -59,13 +58,7 @@ DEFAULT_TOOL_FRAME = "hande_tcp"
 
 def _require_skill(solution: Any, skill_name: str) -> Any:
   """Returns `solution.skills.ai.intrinsic.<skill_name>` or raises."""
-  try:
-    skill = getattr(solution.skills.ai.intrinsic, skill_name)
-  except AttributeError as exc:
-    skill = None
-    missing_exc: Exception | None = exc
-  else:
-    missing_exc = None
+  skill = getattr(solution.skills.ai.intrinsic, skill_name, None)
 
   if skill is None:
     if skill_name == DEFAULT_PLAN_SKILL_NAME:
@@ -84,7 +77,7 @@ def _require_skill(solution: Any, skill_name: str) -> Any:
       f"Motion skill 'ai.intrinsic.{skill_name}' is not available in this "
       f"solution. {remediation} and then call 'solution.skills.update()' or "
       "reconnect."
-    ) from missing_exc
+    )
   return skill
 
 
@@ -101,8 +94,6 @@ class MoveItTwoStageMotionBackend(MotionBackendInterface):
     timeout_ms: float = 15000.0,
     retry_attempts: int = 2,
     blending_radius_rad: float = 0.05,
-    enable_collision_validation: bool = True,
-    settle_seconds: float = 0.0,
   ) -> None:
     """Initializes the MoveIt two-stage motion backend.
 
@@ -114,16 +105,12 @@ class MoveItTwoStageMotionBackend(MotionBackendInterface):
         timeout_ms: Per-move planning timeout in milliseconds.
         retry_attempts: Maximum plan-and-execute attempts in `bt.Retry`.
         blending_radius_rad: B-spline corner blending radius in radians.
-        enable_collision_validation: Whether `execute_geometric_trajectory`
-          checks collisions on the smoothed trajectory.
-        settle_seconds: Optional dwell before MoveIt planning.
 
     Raises:
         ValueError: If `group_name` or `tool_frame_name` is blank, `timeout_ms`
           is not positive, `retry_attempts` is less than 1,
-          `blending_radius_rad` or `settle_seconds` is negative,
-          `enable_collision_validation` is `False`, or either required skill is
-          not installed in `solution`.
+          `blending_radius_rad` is negative, or either required skill is not
+          installed in `solution`.
     """
     if not group_name.strip():
       raise ValueError("group_name must not be empty.")
@@ -139,15 +126,6 @@ class MoveItTwoStageMotionBackend(MotionBackendInterface):
       raise ValueError(
         f"blending_radius_rad must not be negative, got {blending_radius_rad}."
       )
-    if not enable_collision_validation:
-      raise ValueError(
-        "enable_collision_validation must be True for MoveIt motion planning "
-        "so ObjectWorld validates the full 64 mm FT spacer and gripper geometry."
-      )
-    if settle_seconds < 0.0:
-      raise ValueError(
-        f"settle_seconds must not be negative, got {settle_seconds}."
-      )
 
     self._solution = solution
     self._arm_part_name = robot_config.arm_part_name
@@ -158,8 +136,6 @@ class MoveItTwoStageMotionBackend(MotionBackendInterface):
     self._timeout_ms = float(timeout_ms)
     self._retry_attempts = int(retry_attempts)
     self._blending_radius_rad = float(blending_radius_rad)
-    self._enable_collision_validation = bool(enable_collision_validation)
-    self._settle_seconds = float(settle_seconds)
 
     self._plan_skill = _require_skill(solution, DEFAULT_PLAN_SKILL_NAME)
     self._execute_skill = _require_skill(solution, DEFAULT_EXECUTE_SKILL_NAME)
@@ -208,31 +184,22 @@ class MoveItTwoStageMotionBackend(MotionBackendInterface):
 
     # `robot` (ResolvedDependency for ICON) is omitted so SBL's
     # recommended_config resolves the cell's ICON instance automatically.
+    # Always enable collision validation so ObjectWorld checks the full 64 mm
+    # FT spacer and gripper geometry even when `blending_radius_rad == 0.0`.
     exec_kwargs: dict[str, Any] = {
       "path": plan_action.result.path,
       "arm_part": self.arm_part,
       "blending_radius_rad": self._blending_radius_rad,
-      "enable_collision_validation": self._enable_collision_validation,
+      "enable_collision_validation": True,
     }
     if collision_settings is not None:
       exec_kwargs["collision_settings"] = collision_settings
     exec_action = self._execute_skill(**exec_kwargs)
 
-    children: list[bt.Node] = []
-    if self._settle_seconds > 0.0:
-      children.append(
-        create_dwell_task(
-          dwell_time_sec=self._settle_seconds,
-          solution=self._solution,
-          task_name=(f"Settle MoveIt Planning Scene ({self._settle_seconds}s)"),
-        )
-      )
-    children.extend(
-      [
-        bt.Task(action=plan_action, name=f"Plan: {task_name}"),
-        bt.Task(action=exec_action, name=f"Execute: {task_name}"),
-      ]
-    )
+    children: list[bt.Node] = [
+      bt.Task(action=plan_action, name=f"Plan: {task_name}"),
+      bt.Task(action=exec_action, name=f"Execute: {task_name}"),
+    ]
 
     if self._retry_attempts > 1:
       inner_seq = bt.Sequence(

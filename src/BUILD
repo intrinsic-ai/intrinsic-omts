@@ -12,7 +12,7 @@ py_binary(
         "//src/core",
         "//src/hardware",
         "//src/hardware:grasp_planners",
-        "//src/hardware:motion_backends",
+        "//src/hardware:motion_backend_factory",
         "//src/utils",
         "@com_google_absl_py//absl:app",
         "@com_google_absl_py//absl/flags",

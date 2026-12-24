@@ -41,7 +41,7 @@ from src.hardware.motion_backend import (
   DefaultMotionBackend,
   MotionBackendInterface,
 )
-from src.hardware.motion_backends import create_motion_backend
+from src.hardware.motion_backend_factory import create_motion_backend
 
 
 class ConfigTest(absltest.TestCase):
@@ -555,8 +555,6 @@ class MotionConfigTest(absltest.TestCase):
     self.assertEqual(config.planner_type, MotionPlannerType.INTRINSIC)
     self.assertEqual(config.moveit_retry_attempts, 2)
     self.assertAlmostEqual(config.blending_radius_rad, 0.05)
-    self.assertTrue(config.enable_collision_validation)
-    self.assertEqual(config.moveit_settle_seconds, 0.0)
 
   def test_omitted_motion_section_defaults_to_intrinsic(self) -> None:
     raw = yaml.safe_load(
@@ -583,29 +581,11 @@ class MotionConfigTest(absltest.TestCase):
         self.assertEqual(config.motion.moveit_group_name, "ur_manipulator")
         self.assertEqual(config.motion.moveit_tool_frame_name, "hande_tcp")
 
-  def test_rejects_invalid_planner_and_unsafe_blending(self) -> None:
+  def test_validates_all_field_bounds(self) -> None:
     with self.assertRaisesRegex(ValueError, "section 'motion'"):
       MotionConfig(planner="unknown")
     with self.assertRaisesRegex(ValueError, "moveit_retry_attempts"):
       MotionConfig(moveit_retry_attempts=0)
-    with self.assertRaisesRegex(ValueError, "enable_collision_validation"):
-      MotionConfig(
-        blending_radius_rad=0.05,
-        enable_collision_validation=False,
-      )
-    # Validation must remain enabled even when blending is 0.0 (64 mm spacer).
-    with self.assertRaisesRegex(ValueError, "enable_collision_validation"):
-      MotionConfig(
-        blending_radius_rad=0.0,
-        enable_collision_validation=False,
-      )
-    cfg = MotionConfig(
-      blending_radius_rad=0.0,
-      enable_collision_validation=True,
-    )
-    self.assertEqual(cfg.blending_radius_rad, 0.0)
-
-  def test_validates_all_field_bounds(self) -> None:
     with self.assertRaisesRegex(ValueError, "moveit_group_name"):
       MotionConfig(moveit_group_name="")
     with self.assertRaisesRegex(ValueError, "moveit_group_name"):
@@ -620,16 +600,12 @@ class MotionConfigTest(absltest.TestCase):
       MotionConfig(moveit_timeout_ms=-5.0)
     with self.assertRaisesRegex(ValueError, "blending_radius_rad"):
       MotionConfig(blending_radius_rad=-0.01)
-    with self.assertRaisesRegex(ValueError, "moveit_settle_seconds"):
-      MotionConfig(moveit_settle_seconds=-0.1)
 
     boundary_cfg = MotionConfig(
       moveit_retry_attempts=1,
-      moveit_settle_seconds=0.0,
       blending_radius_rad=0.0,
     )
     self.assertEqual(boundary_cfg.moveit_retry_attempts, 1)
-    self.assertEqual(boundary_cfg.moveit_settle_seconds, 0.0)
     self.assertEqual(boundary_cfg.blending_radius_rad, 0.0)
 
 
@@ -666,8 +642,6 @@ class MotionBackendFactoryTest(absltest.TestCase):
       moveit_timeout_ms=9500.0,
       moveit_retry_attempts=4,
       blending_radius_rad=0.12,
-      enable_collision_validation=True,
-      moveit_settle_seconds=0.4,
     )
     backend = create_motion_backend(
       planner_type=MotionPlannerType.MOVEIT,
@@ -680,19 +654,6 @@ class MotionBackendFactoryTest(absltest.TestCase):
     self.assertAlmostEqual(backend._timeout_ms, 9500.0)
     self.assertEqual(backend._retry_attempts, 4)
     self.assertAlmostEqual(backend._blending_radius_rad, 0.12)
-    self.assertTrue(backend._enable_collision_validation)
-    self.assertAlmostEqual(backend._settle_seconds, 0.4)
-
-  def test_moveit_missing_skill_fails_loudly(self) -> None:
-    solution = mock.MagicMock()
-    del solution.skills.ai.intrinsic.moveit_plan_motion_skill
-    with self.assertRaisesRegex(ValueError, "moveit_plan_motion_skill"):
-      create_motion_backend(
-        planner_type=MotionPlannerType.MOVEIT,
-        solution=solution,
-        robot_config=self.robot_cfg,
-        motion_config=MotionConfig(planner=MotionPlannerType.MOVEIT.value),
-      )
 
   def test_unhandled_backend_fails_loudly(self) -> None:
     with self.assertRaisesRegex(ValueError, "Unhandled motion planner"):

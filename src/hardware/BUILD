@@ -54,8 +54,8 @@ py_library(
 )
 
 py_library(
-    name = "motion_backends",
-    srcs = ["motion_backends.py"],
+    name = "motion_backend_factory",
+    srcs = ["motion_backend_factory.py"],
     deps = [
         ":motion_backend",
         "//src/core:config",

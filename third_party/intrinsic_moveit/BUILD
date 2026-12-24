@@ -1,7 +1,7 @@
 load("@intrinsic-core//bazel:python.bzl", "py_library")
 
 # Deliberately NOT //visibility:public. Only //src/hardware:grasp_planners and
-# //src/hardware:motion_backends, the factories that construct the configured
+# //src/hardware:motion_backend_factory, the factories that construct the configured
 # grasp and motion backends, may depend on this integration; nothing else in
 # src/ or tools/ may. See README.md in this directory.
 package(default_visibility = ["//third_party/intrinsic_moveit:__subpackages__"])
@@ -44,7 +44,6 @@ py_library(
         "//src/core:types",
         "//src/hardware:motion_backend",
         "//src/utils:math_utils",
-        "//src/utils:script_utils",
         "@intrinsic-core//intrinsic_sdk/intrinsic/solutions:behavior_tree",
         "@intrinsic_apis//intrinsic/math/proto:point_py_pb2",
         "@intrinsic_apis//intrinsic/math/proto:pose_py_pb2",
