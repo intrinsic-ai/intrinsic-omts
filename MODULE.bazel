@@ -52,8 +52,11 @@ archive_override(
 bazel_dep(name = "zenoh-c", version = "1.8.0.bcr.2")
 bazel_dep(name = "bazel_skylib", version = "1.9.2")
 bazel_dep(name = "rules_license", version = "1.0.0")
+bazel_dep(name = "abseil-cpp", version = "20250814.2")
 bazel_dep(name = "abseil-py", version = "2.1.0", repo_name = "com_google_absl_py")
+bazel_dep(name = "dumb-init", version = "1.2.5")
 bazel_dep(name = "eigen", version = "5.0.1.bcr.3", repo_name = "com_gitlab_libeigen_eigen")
+bazel_dep(name = "googletest", version = "1.17.0.bcr.2", repo_name = "com_google_googletest")
 bazel_dep(name = "grpc", version = "1.81.1", repo_name = "com_github_grpc_grpc")
 bazel_dep(name = "pybind11_bazel", version = "3.0.3")
 bazel_dep(name = "rules_cc", version = "0.2.28")
@@ -233,7 +236,7 @@ use_repo(
     "ai_intrinsic_sdks_pip_deps",
 )
 
-# Base image for OMTS's own Python skills. @intrinsic-core pulls it for its
-# //intrinsic/kubernetes:python3-image-oci, which is not visible outside it.
+# Base images for OMTS's own C++ and Python skills. @intrinsic-core pulls them
+# for its kubernetes base targets, which are not visible outside it.
 oci = use_extension("@rules_oci//oci:extensions.bzl", "oci")
-use_repo(oci, "distroless_python3")
+use_repo(oci, "distroless_base", "distroless_python3")
