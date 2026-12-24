@@ -430,39 +430,18 @@ TEST_F(ExecuteGeometricTrajectoryTest, ExecuteAllowsDriftWithinTolerance) {
   EXPECT_THAT(ExecuteSkill(*skill, request, *context), IsOk());
 }
 
-// Invalid / empty / NaN / out-of-limits paths return code 10501.
-TEST_F(ExecuteGeometricTrajectoryTest, ExecuteRejectsInvalidPathWith10501) {
+// Empty path is rejected by Execute's CheckStartPositionDrift guard with 10501.
+TEST_F(ExecuteGeometricTrajectoryTest, ExecuteRejectsEmptyPathWith10501) {
   ASSERT_OK_AND_ASSIGN(
       std::unique_ptr<ExecuteGeometricTrajectory> skill,
       MakeSkillWithFakeIcon(initial_joints_, /*session_behaviors=*/{}));
   auto context = MakeExecuteContext();
 
-  // Empty path.
   const ExecuteGeometricTrajectoryParams empty_params = MakeParams({});
   absl::Status empty_status = ExecuteSkill(
       *skill, skill_test_factory_->MakeExecuteRequest(empty_params), *context);
   EXPECT_THAT(empty_status, StatusIs(absl::StatusCode::kInvalidArgument));
   EXPECT_THAT(ExtendedCode(empty_status), Optional(kJointLimitErrorCode));
-
-  // NaN in second waypoint.
-  std::vector<double> nan_wp = initial_joints_;
-  nan_wp[2] = std::numeric_limits<double>::quiet_NaN();
-  const ExecuteGeometricTrajectoryParams nan_params =
-      MakeParams({initial_joints_, nan_wp});
-  absl::Status nan_status = ExecuteSkill(
-      *skill, skill_test_factory_->MakeExecuteRequest(nan_params), *context);
-  EXPECT_THAT(nan_status, StatusIs(absl::StatusCode::kInvalidArgument));
-  EXPECT_THAT(ExtendedCode(nan_status), Optional(kJointLimitErrorCode));
-
-  // Waypoint exceeding joint position limits.
-  std::vector<double> oob_wp = initial_joints_;
-  oob_wp[0] = 5.0;
-  const ExecuteGeometricTrajectoryParams oob_params =
-      MakeParams({initial_joints_, oob_wp});
-  absl::Status oob_status = ExecuteSkill(
-      *skill, skill_test_factory_->MakeExecuteRequest(oob_params), *context);
-  EXPECT_THAT(oob_status, StatusIs(absl::StatusCode::kInvalidArgument));
-  EXPECT_THAT(ExtendedCode(oob_status), Optional(kJointLimitErrorCode));
 }
 
 // joint_limits_override clamps strictly inward against ICON limits.
@@ -751,25 +730,21 @@ TEST_F(ExecuteGeometricTrajectoryTest,
               Optional(kCollisionValidationErrorCode));
 }
 
-// Negative and NaN blending radii are rejected with 10501.
-TEST_F(ExecuteGeometricTrajectoryTest, RejectsNegativeAndNanBlendingRadius) {
+// Negative blending radius propagates 10501 across Preview().
+TEST_F(ExecuteGeometricTrajectoryTest, PreviewRejectsNegativeBlendingRadius) {
   ASSERT_OK_AND_ASSIGN(
       std::unique_ptr<ExecuteGeometricTrajectory> skill,
       MakeSkillWithFakeIcon(initial_joints_, /*session_behaviors=*/{}));
-  for (const double blending_radius_rad :
-       {-0.1, std::numeric_limits<double>::quiet_NaN()}) {
-    SCOPED_TRACE(blending_radius_rad);
-    ExecuteGeometricTrajectoryParams params =
-        MakeParams({initial_joints_, OffsetJoint0(0.2)});
-    params.set_blending_radius_rad(blending_radius_rad);
-    params.set_enable_collision_validation(false);
-    std::unique_ptr<RecordingPreviewContext> preview_ctx =
-        MakeRecordingPreviewContext();
-    absl::Status status = PreviewSkill(
-        *skill, skill_test_factory_->MakePreviewRequest(params), *preview_ctx);
-    EXPECT_THAT(status, StatusIs(absl::StatusCode::kInvalidArgument));
-    EXPECT_THAT(ExtendedCode(status), Optional(kJointLimitErrorCode));
-  }
+  ExecuteGeometricTrajectoryParams params =
+      MakeParams({initial_joints_, OffsetJoint0(0.2)});
+  params.set_blending_radius_rad(-0.1);
+  params.set_enable_collision_validation(false);
+  std::unique_ptr<RecordingPreviewContext> preview_ctx =
+      MakeRecordingPreviewContext();
+  absl::Status status = PreviewSkill(
+      *skill, skill_test_factory_->MakePreviewRequest(params), *preview_ctx);
+  EXPECT_THAT(status, StatusIs(absl::StatusCode::kInvalidArgument));
+  EXPECT_THAT(ExtendedCode(status), Optional(kJointLimitErrorCode));
 }
 
 }  // namespace

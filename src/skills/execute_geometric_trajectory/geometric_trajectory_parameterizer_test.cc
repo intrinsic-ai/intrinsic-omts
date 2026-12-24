@@ -258,22 +258,8 @@ TEST(GeometricTrajectoryParameterizerTest,
   }
 }
 
-TEST(GeometricTrajectoryParameterizerTest, MergeJointLimitsClampsInwardOnly) {
-  const JointLimits app = MakeSixDofLimits();
-  JointLimitsUpdate update;
-  for (int j = 0; j < kNumDofs; ++j) {
-    // Tighter on joint 0 (0.5 < 2.0), looser on joint 1 (10.0 > 2.0).
-    update.mutable_max_velocity()->add_values(j == 0 ? 0.5 : 10.0);
-  }
-
-  absl::StatusOr<JointLimits> merged = MergeJointLimitsInward(app, update);
-  ASSERT_THAT(merged, IsOk());
-  EXPECT_DOUBLE_EQ(merged->max_velocity[0], 0.5);
-  EXPECT_DOUBLE_EQ(merged->max_velocity[1], app.max_velocity[1]);
-}
-
 TEST(GeometricTrajectoryParameterizerTest,
-     MergeJointLimitsClampsPositionAccelerationAndJerkInward) {
+     MergeJointLimitsClampsAllFieldsInwardOnly) {
   const JointLimits app = MakeSixDofLimits();
   JointLimitsUpdate update;
   // Joint 0 is tighter than the application limits, joint 1 is looser.
@@ -281,6 +267,8 @@ TEST(GeometricTrajectoryParameterizerTest,
                {-1.0, -10.0, -3.14, -3.14, -3.14, -3.14});
   FillRepeated(update.mutable_max_position(),
                {1.0, 10.0, 3.14, 3.14, 3.14, 3.14});
+  FillRepeated(update.mutable_max_velocity(),
+               {0.5, 10.0, 2.0, 2.0, 2.0, 2.0});
   FillRepeated(update.mutable_max_acceleration(),
                {1.0, 100.0, 5.0, 5.0, 5.0, 5.0});
   FillRepeated(update.mutable_max_jerk(),
@@ -290,10 +278,12 @@ TEST(GeometricTrajectoryParameterizerTest,
   ASSERT_THAT(merged, IsOk());
   EXPECT_DOUBLE_EQ(merged->min_position[0], -1.0);
   EXPECT_DOUBLE_EQ(merged->max_position[0], 1.0);
+  EXPECT_DOUBLE_EQ(merged->max_velocity[0], 0.5);
   EXPECT_DOUBLE_EQ(merged->max_acceleration[0], 1.0);
   EXPECT_DOUBLE_EQ(merged->max_jerk[0], 10.0);
   EXPECT_DOUBLE_EQ(merged->min_position[1], app.min_position[1]);
   EXPECT_DOUBLE_EQ(merged->max_position[1], app.max_position[1]);
+  EXPECT_DOUBLE_EQ(merged->max_velocity[1], app.max_velocity[1]);
   EXPECT_DOUBLE_EQ(merged->max_acceleration[1], app.max_acceleration[1]);
   EXPECT_DOUBLE_EQ(merged->max_jerk[1], app.max_jerk[1]);
 }
