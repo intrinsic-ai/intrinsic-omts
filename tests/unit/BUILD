@@ -411,6 +411,22 @@ py_test(
 )
 
 py_test(
+    name = "test_motion_planning_test_bt",
+    srcs = ["test_motion_planning_test_bt.py"],
+    data = ["//configs:all_configs"],
+    deps = [
+        "//src:motion_planning_test_app_lib",
+        "//src/behaviors:motion_planning_test_bt",
+        "//src/core:config",
+        "//src/core:types",
+        "@com_google_absl_py//absl:app",
+        "@com_google_absl_py//absl/testing:absltest",
+        "@intrinsic-core//intrinsic_sdk/intrinsic/solutions:behavior_tree",
+        "@intrinsic-core//intrinsic_sdk/intrinsic/solutions:execution",
+    ],
+)
+
+py_test(
     name = "test_robotiq_hande_sdf",
     srcs = ["test_robotiq_hande_sdf.py"],
     data = [

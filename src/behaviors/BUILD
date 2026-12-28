@@ -105,6 +105,17 @@ py_library(
 )
 
 py_library(
+    name = "motion_planning_test_bt",
+    srcs = ["motion_planning_test_bt.py"],
+    deps = [
+        ":motions",
+        "//src/core:config",
+        "//src/hardware:robot",
+        "@intrinsic-core//intrinsic_sdk/intrinsic/solutions:behavior_tree",
+    ],
+)
+
+py_library(
     name = "behaviors",
     srcs = ["__init__.py"],
     deps = [
