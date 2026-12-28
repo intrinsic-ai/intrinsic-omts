@@ -36,6 +36,7 @@ The top-level task orchestration engine. Built using the Solution Building Libra
 
 #### Skills and services
 - **`move_robot`**: Encapsulates constraint-aware motion planning and real-time control to automatically generate collision-free paths and stream optimized trajectories directly to the robot controller, ensuring smooth, deterministic execution without manual waypoint engineering.
+- **`execute_geometric_trajectory`**: Time-parameterizes a geometric joint path with B-spline fitting and TOPP-RA subject to ICON application limits, checks the smoothed trajectory for collisions against the [Object World](https://github.com/intrinsic-ai/intrinsic-core/blob/main/developer_resources/learn/platform_introduction/world_concepts.md) (Intrinsic Core's runtime 3D scene model of robot links, frames, and obstacles), and executes the trajectory on ICON (used by `--motion_planner=moveit`).
 - **`move_to_contact`**: Leverages real-time force/torque feedback to drive compliant, guarded approach motions, automatically arresting or adapting trajectory upon physical contact to ensure safe, damage-free part localization and seating.
 - **`estimate_pose`**: Executes GPU-accelerated 6-DoF pose estimation via NVIDIA FoundationPose® to determine accurate workpiece position and orientation directly from camera feeds, enabling robust grasp planning without rigid physical fixturing.
 - **`hand_e_gripper_cmd_skill`**: Skill to control the Robotiq Hand-E gripper.
@@ -144,7 +145,11 @@ from GitHub Releases (configured in [`MODULE.bazel`](MODULE.bazel)):
   [`intrinsic-ai/intrinsic-moveit`](https://github.com/intrinsic-ai/intrinsic-moveit).
   Installed alongside `moveit_planning_service` so that `--grasp_planner=moveit`
   works out of the box — see
-  [§8 Optional integrations](#8-optional-integrations).
+  [§8 Optional integrations](#8-optional-integrations). MoveIt motion planning
+  (`--motion_planner=moveit`) additionally requires sideloading
+  `moveit_plan_motion_skill.bundle.tar` and an updated
+  `moveit_planning_service.bundle.tar` until the next `intrinsic-moveit`
+  release.
 
 ### 4. Build and run instructions
 
@@ -277,12 +282,17 @@ bazel run //src:omts_app -- \
   --num_cycles=3 \
   --simulation_mode=fast_preview
 
-# Optionally, plan the infeed grasp with MoveIt instead of the built-in cuboid-center
-# heuristic (see §8):
+# Optional: use MoveIt for grasp planning instead of the built-in heuristic (see §8):
 bazel run //src:omts_app -- \
   --address=localhost:17080 \
   --config="configs/omts/app_config.yaml" \
   --grasp_planner=moveit
+
+# Optional: use MoveIt for motion planning instead of the built-in move_robot skill (see §8):
+bazel run //src:omts_app -- \
+  --address=localhost:17080 \
+  --config="configs/omts/app_config.yaml" \
+  --motion_planner=moveit
 ```
 
 > [!TIP]
@@ -296,9 +306,10 @@ bazel run //src:omts_app -- \
 The grasp planner defaults to `cuboid_center`, which derives a top-down grasp
 from the pose estimate and needs no extra services. `--grasp_planner` overrides
 the `grasp.planner` field in `app_config.yaml` for a single run; set that field
-instead to make the choice permanent for a cell. The `grasp.moveit_*` config
-fields (planning group, candidate surfaces, retract distance, timeout) only
-apply to the `moveit` backend.
+instead to make the choice permanent for a cell. Similarly, the motion planner
+defaults to `intrinsic` (`ai.intrinsic.move_robot`), and `--motion_planner`
+overrides `motion.planner` for a single run. The `grasp.moveit_*` and `motion`
+tuning fields only apply when the corresponding `moveit` backend is selected.
 
 ### 5. Testing and developer tools
 
@@ -367,24 +378,34 @@ for full build and licensing details.
 
 ## 8. Optional integrations
 
-MoveIt grasp planning is an opt-in alternative to the built-in cuboid-center
-heuristic, supporting both the default `omts` cell (`robot_config: "omts"`) and
-the `lab_bb_01` cell (`robot_config: "lab_bb_01"`, available in
-`intrinsic-moveit` `v0.1.0+`). `//:omts_solution` automatically deploys and
-configures both `ai.intrinsic.moveit_planning_service` and
-`ai.intrinsic.moveit_plan_grasp_skill` for the selected `--//:setup`. The
-integration code is third-party and lives under
-[`third_party/intrinsic_moveit/`](third_party/intrinsic_moveit/README.md); it is
-reachable two ways:
+MoveIt grasp planning is an opt-in alternative to the built-in `cuboid_center`
+grasp heuristic, supporting both `omts` (`robot_config: "omts"`) and
+`lab_bb_01` (`robot_config: "lab_bb_01"`). `//:omts_solution` automatically
+deploys `ai.intrinsic.moveit_planning_service` and
+`ai.intrinsic.moveit_plan_grasp_skill` (pinned to `v0.1.0`), so MoveIt grasp
+planning works out of the box. You can also run the standalone
+`moveit_plan_grasp_and_move` CLI tool alongside it to bring up and debug grasp
+candidates outside a production cycle.
 
-- **From the main application**: `bazel run //src:omts_app -- --grasp_planner=moveit`
-  (or `grasp: {planner: "moveit"}` in `app_config.yaml`). Perception still
-  localizes the workpiece, but MoveIt plans the grasp on it.
-- **Standalone**: the `moveit_plan_grasp_and_move` CLI tool, for bringing the
-  integration up and debugging candidates outside a production cycle.
+MoveIt motion planning is an opt-in alternative to the built-in `intrinsic`
+(`move_robot`) motion planner, also supporting both `omts` and `lab_bb_01`.
+`//:omts_solution` ships `ai.intrinsic.execute_geometric_trajectory`, while
+using `--motion_planner=moveit` additionally requires sideloading
+`moveit_plan_motion_skill.bundle.tar` and an updated
+`moveit_planning_service.bundle.tar` until the next `intrinsic-moveit` release.
+
+The integration code is third-party and lives under
+[`third_party/intrinsic_moveit/`](third_party/intrinsic_moveit/README.md).
+Two flags toggle from the default backends to MoveIt:
+
+- **MoveIt grasp planning**: `bazel run //src:omts_app -- --grasp_planner=moveit`
+  (or `grasp: {planner: "moveit"}` in `app_config.yaml`).
+- **MoveIt motion planning**: `bazel run //src:omts_app -- --motion_planner=moveit`
+  (or `motion: {planner: "moveit"}` in `app_config.yaml`).
 
 See [`third_party/intrinsic_moveit/README.md`](third_party/intrinsic_moveit/README.md)
-for architecture details, optional RViz visualization, and the tool reference.
+for architecture details, sideloading steps, configuration, RViz visualization,
+and troubleshooting.
 
 ---
 
