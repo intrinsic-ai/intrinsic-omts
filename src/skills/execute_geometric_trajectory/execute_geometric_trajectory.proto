@@ -1,0 +1,94 @@
+// Copyright 2026 Intrinsic Innovation LLC
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     https://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+syntax = "proto3";
+
+package intrinsic_proto.skills;
+
+import "intrinsic/assets/proto/field_metadata.proto";
+import "intrinsic/assets/proto/v1/resolved_dependency.proto";
+import "intrinsic/icon/proto/v1/condition_types.proto";
+import "intrinsic/motion_planning/proto/v1/motion_planning.proto";
+import "intrinsic/motion_planning/proto/v1/motion_planning_limits.proto";
+import "intrinsic/world/proto/collision_settings.proto";
+import "intrinsic/world/proto/object_world_refs.proto";
+
+// Runtime execution options forwarded to ICON trajectory tracking.
+message ExecuteGeometricTrajectoryExecutionParameters {
+  // If true, execution finishes once the final trajectory setpoint is
+  // commanded without waiting for the ICON settling estimator.
+  optional bool ignore_is_settled_condition = 1;
+
+  // Optional ICON condition evaluated each control cycle. When true, ICON
+  // triggers a time-optimal path-accurate stop and sets `stopped_on_signal`.
+  optional intrinsic_proto.icon.v1.Condition move_until_signal_condition = 2;
+}
+
+// Parameters for `ai.intrinsic.execute_geometric_trajectory`.
+message ExecuteGeometricTrajectoryParams {
+  // Ordered geometric joint waypoints in ICON joint order (radians).
+  intrinsic_proto.motion_planning.v1.Path path = 1;
+
+  // Object World reference for the robot arm kinematic object. Required for
+  // GetFootprint and Preview, and used to disambiguate the HalArmPart in
+  // Execute.
+  intrinsic_proto.world.ObjectReference arm_part = 2;
+
+  // Optional joint limits applied inward against ICON application limits.
+  optional intrinsic_proto.motion_planning.v1.JointLimitsUpdate
+      joint_limits_override = 3;
+
+  // Interior corner B-spline blend radius in radians. Defaults to 0.0.
+  optional double blending_radius_rad = 4;
+
+  // Enables post-smoothing collision checking against Object World. Defaults
+  // to true when `blending_radius_rad > 0.0`, otherwise false.
+  optional bool enable_collision_validation = 5;
+
+  // Optional collision settings merged on top of the world's collision
+  // settings during post-smoothing collision checking.
+  optional intrinsic_proto.world.CollisionSettings collision_settings = 6;
+
+  // Joint-space interpolation step in radians for collision validation.
+  // Defaults to 0.01 rad when unset.
+  optional double collision_check_spacing_rad = 7;
+
+  // If true (default), halves `blending_radius_rad` down to 0.0 and retries
+  // TOPP-RA when a blended trajectory collides.
+  optional bool enable_strict_trajectory_fallback = 8;
+
+  // Optional settling and early-stop execution parameters.
+  optional ExecuteGeometricTrajectoryExecutionParameters execution_parameters =
+      9;
+
+  // Maximum allowed per-joint deviation in radians between the robot's current
+  // joint position and `path.waypoints[0]`. Defaults to 0.1 rad.
+  optional double max_start_position_deviation_rad = 10;
+
+  // Resolved ICON real-time control service dependency.
+  intrinsic_proto.assets.v1.ResolvedDependency robot = 11
+      [(intrinsic_proto.assets.field_metadata).dependency = {
+        requires: "grpc://intrinsic_proto.icon.v1.IconApi",
+        skill_annotations: { always_provide_connection_info: true }
+      }];
+}
+
+// Result returned by `ai.intrinsic.execute_geometric_trajectory`.
+message ExecuteGeometricTrajectoryReturnValue {
+  // True if execution stopped early due to `move_until_signal_condition`.
+  bool stopped_on_signal = 1;
+
+  // Total duration of the parameterized trajectory in seconds.
+  optional double trajectory_duration_sec = 2;
+}
