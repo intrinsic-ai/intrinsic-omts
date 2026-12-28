@@ -68,6 +68,21 @@ class GraspPlannerType(enum.Enum):
   ANTIPODAL_MESH = "antipodal_mesh"
 
 
+class MotionPlannerType(enum.Enum):
+  """Backend that plans and executes collision-free robot arm motions.
+
+  Attributes:
+      INTRINSIC: Built-in motion planning via `ai.intrinsic.move_robot` and
+        `ai.intrinsic.motion_planner_service`.
+      MOVEIT: Two-stage MoveIt 2 planning via
+        `ai.intrinsic.moveit_plan_motion_skill` followed by B-spline/TOPP-RA
+        execution via `ai.intrinsic.execute_geometric_trajectory`.
+  """
+
+  INTRINSIC = "intrinsic"
+  MOVEIT = "moveit"
+
+
 class SimulationMode(enum.Enum):
   """Execution mode requested from the Flowstate executive.
 

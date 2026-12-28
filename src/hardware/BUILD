@@ -54,6 +54,18 @@ py_library(
 )
 
 py_library(
+    name = "motion_backend_factory",
+    srcs = ["motion_backend_factory.py"],
+    deps = [
+        ":motion_backend",
+        "//src/core:config",
+        "//src/core:types",
+        "//third_party/intrinsic_moveit:moveit_motion_backend",
+        "@intrinsic-core//intrinsic_sdk/intrinsic/solutions:deployments",
+    ],
+)
+
+py_library(
     name = "robot",
     srcs = ["robot.py"],
     deps = [
