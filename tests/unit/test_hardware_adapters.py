@@ -15,9 +15,11 @@
 """Unit tests for stateless hardware adapters (Robot, Grippers, DioCncMachine, OrbbecVision)."""
 
 import inspect
+from collections.abc import Sequence
 from unittest import mock
 
 from absl.testing import absltest
+from intrinsic.icon.proto import joint_space_pb2
 from intrinsic.solutions import behavior_tree as bt
 
 from src.core.config import (
@@ -29,11 +31,36 @@ from src.core.config import (
 from src.core.types import JointPosition
 from src.hardware.gripper import DioGripper, RobotiqGripper
 from src.hardware.machine import DioCncMachine
+from src.hardware.motion_backend import (
+  MotionBackendInterface,
+  build_collision_settings,
+  to_joint_vec,
+)
 from src.hardware.robot import Robot
 from src.hardware.vision import OrbbecVision
 
 
 class HardwareAdaptersTest(absltest.TestCase):
+  def _make_default_robot(
+    self,
+    object_names: Sequence[str] | None = None,
+  ) -> tuple[Robot, mock.MagicMock, mock.MagicMock]:
+    mock_solution = mock.MagicMock()
+    if object_names is not None:
+      mock_solution.world.list_object_names.return_value = list(object_names)
+    mock_move_robot = mock.MagicMock()
+    mock_move_robot.return_value = bt.PythonScript(function_body="pass")
+    mock_solution.skills.ai.intrinsic.move_robot = mock_move_robot
+    robot = Robot(
+      solution=mock_solution,
+      config=RobotConfig(
+        arm_part_name="ur_module",
+        tool_object_name="gripper",
+        tool_frame_name="tool_frame",
+      ),
+    )
+    return robot, mock_solution, mock_move_robot
+
   def test_ur_robot_has_no_disable_collision_checking(self):
     sig = inspect.signature(Robot.__init__)
     self.assertNotIn("disable_collision_checking", sig.parameters)
@@ -653,24 +680,13 @@ class HardwareAdaptersTest(absltest.TestCase):
     mock_solution.skills.ai.intrinsic.update_world.assert_not_called()
 
   def test_ur_robot_skips_collision_rules_for_missing_world_objects(self):
-    mock_solution = mock.MagicMock()
-    mock_solution.world.list_object_names.return_value = [
-      "root",
-      "ur_module",
-      "gripper",
-      "raw_stock_2x3x5",
-    ]
-    mock_move_robot = mock.MagicMock()
-    mock_move_robot.return_value = bt.PythonScript(function_body="pass")
-    mock_solution.skills.ai.intrinsic.move_robot = mock_move_robot
-
-    robot = Robot(
-      solution=mock_solution,
-      config=RobotConfig(
-        arm_part_name="ur_module",
-        tool_object_name="gripper",
-        tool_frame_name="tool_frame",
-      ),
+    robot, _, mock_move_robot = self._make_default_robot(
+      object_names=[
+        "root",
+        "ur_module",
+        "gripper",
+        "raw_stock_2x3x5",
+      ]
     )
 
     cart_task = robot.build_move_cartesian_task(
@@ -867,19 +883,7 @@ class HardwareAdaptersTest(absltest.TestCase):
     self.assertIsNone(resolve_adio_resource(mock_solution, "missing_device"))
 
   def test_ur_robot_rotation_cone_and_blended_validation(self):
-    mock_solution = mock.MagicMock()
-    mock_move_robot = mock.MagicMock()
-    mock_move_robot.return_value = bt.PythonScript(function_body="pass")
-    mock_solution.skills.ai.intrinsic.move_robot = mock_move_robot
-
-    robot = Robot(
-      solution=mock_solution,
-      config=RobotConfig(
-        arm_part_name="ur_module",
-        tool_object_name="gripper",
-        tool_frame_name="tool_frame",
-      ),
-    )
+    robot, _, mock_move_robot = self._make_default_robot()
 
     cone_task = robot.build_move_cartesian_task(
       target_frame_name="grasp",
@@ -1053,6 +1057,89 @@ class HardwareAdaptersTest(absltest.TestCase):
     mock_solution.resources = {}
     with self.assertRaisesRegex(ValueError, "Camera resource 'orbbec_camera'"):
       OrbbecVision(solution=mock_solution, config=vision_cfg)
+
+  def test_robot_delegates_moves_to_injected_motion_backend(self):
+    mock_solution = mock.MagicMock()
+    del mock_solution.skills.ai.intrinsic.move_robot
+    backend = mock.MagicMock(spec=MotionBackendInterface)
+    sentinel_node = bt.Sequence(name="Delegated", children=[])
+    backend.build_move_joint_task.return_value = sentinel_node
+    backend.build_move_cartesian_task.return_value = sentinel_node
+    backend.build_move_blended_cartesian_task.return_value = sentinel_node
+    backend.build_move_relative_cartesian_task.return_value = sentinel_node
+
+    robot = Robot(
+      solution=mock_solution,
+      config=RobotConfig(
+        arm_part_name="ur_module",
+        tool_object_name="gripper",
+        tool_frame_name="tool_frame",
+      ),
+      motion_backend=backend,
+    )
+
+    self.assertIs(robot.build_move_joint_task("home"), sentinel_node)
+    self.assertIs(
+      robot.build_move_to_joint_position_task(
+        JointPosition((0.0, -1.57, 1.57, 0.0, 0.0, 0.0))
+      ),
+      sentinel_node,
+    )
+    self.assertIs(
+      robot.build_move_cartesian_task("view", "root", "ANY"),
+      sentinel_node,
+    )
+    self.assertIs(
+      robot.build_move_blended_cartesian_task([("root", "view")]),
+      sentinel_node,
+    )
+    self.assertIs(
+      robot.build_move_relative_cartesian_task((0.0, 0.0, -0.02)),
+      sentinel_node,
+    )
+    self.assertEqual(backend.build_move_joint_task.call_count, 2)
+    backend.build_move_cartesian_task.assert_called_once()
+    backend.build_move_blended_cartesian_task.assert_called_once()
+    backend.build_move_relative_cartesian_task.assert_called_once()
+
+  def test_default_motion_backend_converts_joint_targets_to_joint_vec(self):
+    robot, _, mock_move_robot = self._make_default_robot()
+
+    robot.build_move_to_joint_position_task(
+      JointPosition((0.1, -1.5, 1.5, 0.0, 0.0, 0.0))
+    )
+    segment_kwargs = (
+      mock_move_robot.intrinsic_proto.skills.MotionSegment.call_args.kwargs
+    )
+    self.assertIsInstance(
+      segment_kwargs["joint_position"], joint_space_pb2.JointVec
+    )
+    self.assertEqual(
+      list(segment_kwargs["joint_position"].joints),
+      [0.1, -1.5, 1.5, 0.0, 0.0, 0.0],
+    )
+
+  def test_to_joint_vec_passthrough_and_conversions(self):
+    existing = joint_space_pb2.JointVec(joints=[0.1, 0.2, 0.3])
+    self.assertIs(to_joint_vec(existing), existing)
+    self.assertEqual(to_joint_vec("home"), "home")
+    self.assertEqual(to_joint_vec(b"raw"), b"raw")
+    converted = to_joint_vec([1, 2.5, -3])
+    self.assertIsInstance(converted, joint_space_pb2.JointVec)
+    self.assertEqual(list(converted.joints), [1.0, 2.5, -3.0])
+
+  def test_build_collision_settings_all_missing_returns_none_and_caches(self):
+    mock_solution = mock.MagicMock()
+    mock_solution.world.list_object_names.return_value = ["root", "ur_module"]
+
+    result = build_collision_settings(
+      mock_solution,
+      [("gripper", "raw_stock_2x3x5"), ("raw_stock_2x3x5", "schunk_egp_64nnb")],
+    )
+    self.assertIsNone(result)
+    mock_solution.world.list_object_names.assert_called_once()
+    self.assertIsNone(build_collision_settings(mock_solution, []))
+    self.assertIsNone(build_collision_settings(mock_solution, None))
 
 
 if __name__ == "__main__":
