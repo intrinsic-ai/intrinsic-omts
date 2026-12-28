@@ -66,6 +66,16 @@ grasp:
   # Only relevant when planner is "antipodal_mesh"
   antipodal_mesh_gripper: "robotiq_hande"
 
+motion:
+  planner: "intrinsic"
+  # moveit_* and blending fields below apply when planner is "moveit"
+  # (or when --motion_planner=moveit is passed on the CLI).
+  moveit_group_name: "ur_manipulator"
+  moveit_tool_frame_name: "hande_tcp"
+  moveit_timeout_ms: 15000.0
+  moveit_retry_attempts: 2
+  blending_radius_rad: 0.05
+
 cycle:
   num_cycles: 1
   workpiece_id: "raw_stock_2x3x5"

@@ -47,10 +47,11 @@ from src.behaviors.return_infeed import build_return_to_infeed_subtree
 from src.behaviors.unload_machine import build_unload_machine_subtree
 from src.core.config import load_app_config
 from src.core.infeed import InfeedStrategy, PerceptionInfeedStrategy
-from src.core.types import InfeedMode
+from src.core.types import InfeedMode, MotionPlannerType
 from src.hardware.grasping import GraspPlannerInterface
 from src.hardware.gripper import DioGripper, GripperInterface, RobotiqGripper
 from src.hardware.machine import CncMachineInterface, DioCncMachine
+from src.hardware.motion_backend_factory import create_motion_backend
 from src.hardware.robot import Robot
 from src.hardware.vision import OrbbecVision, VisionInterface
 
@@ -1247,7 +1248,7 @@ def _load_real_skill_infos() -> dict[str, skill_generation.SkillInfoImpl]:
 
   skill_manifests: dict[str, skill_manifest_pb2.SkillManifest] = {}
   for path in _find_all_runfiles(
-    ("_augmented_manifest.pbbin", "_manifest.binpb")
+    ("_augmented_manifest.pbbin", "_manifest.binpb", "_manifest.pbbin")
   ):
     with open(path, "rb") as f:
       manifest = skill_manifest_pb2.SkillManifest.FromString(f.read())
@@ -1454,7 +1455,11 @@ def _assert_no_parallel_universe_lock_conflicts(
 ) -> None:
   """Verifies no bt.Parallel node pairs lock_the_universe skills with robot motion."""
   universe_locking_skills = {"ai.intrinsic.update_world"}
-  motion_skills = {"ai.intrinsic.move_robot", "ai.intrinsic.move_to_contact"}
+  motion_skills = {
+    "ai.intrinsic.move_robot",
+    "ai.intrinsic.move_to_contact",
+    "ai.intrinsic.execute_geometric_trajectory",
+  }
 
   for node in _iter_tree_nodes(bt_proto.root):
     if not node.HasField("parallel"):
@@ -1500,12 +1505,23 @@ class HermeticSolutionAndBehaviorTreeContractTest(absltest.TestCase):
     config_path: str,
     use_dio_gripper: bool = False,
     num_cycles_override: int | None = 1,
+    motion_planner: MotionPlannerType = MotionPlannerType.INTRINSIC,
   ) -> tuple[bt.BehaviorTree, behavior_tree_pb2.BehaviorTree]:
     config = load_app_config(config_path)
     cell_key = "lab_bb_01" if "lab_bb_01" in config_path else "omts"
     world_objects = self.cell_world_objects[cell_key]
     solution = FakeSolution(self.skill_infos, world_objects=world_objects)
-    robot = Robot(solution=solution, config=config.robot)
+    motion_backend = create_motion_backend(
+      planner_type=motion_planner,
+      solution=solution,
+      robot_config=config.robot,
+      motion_config=config.motion,
+    )
+    robot = Robot(
+      solution=solution,
+      config=config.robot,
+      motion_backend=motion_backend,
+    )
     if use_dio_gripper:
       dio_gripper_cfg = dataclasses.replace(
         config.gripper,
@@ -1543,6 +1559,69 @@ class HermeticSolutionAndBehaviorTreeContractTest(absltest.TestCase):
     tree._validate_signatures()
     return tree, tree.proto
 
+  def _assert_tier1_tree_proto(
+    self,
+    config_path: str,
+    use_dio: bool,
+    num_cycles: int,
+    motion_planner: MotionPlannerType,
+  ) -> None:
+    _, bt_proto = self._build_real_tree_for_config(
+      config_path,
+      use_dio_gripper=use_dio,
+      num_cycles_override=num_cycles,
+      motion_planner=motion_planner,
+    )
+    all_nodes = _iter_tree_nodes(bt_proto.root)
+    self.assertNotEmpty(all_nodes)
+    if num_cycles != 1:
+      self.assertTrue(bt_proto.root.HasField("loop"))
+
+    # Verify OrbbecVision._create_frame_calc_script_task generated a real
+    # FileDescriptorSet, packed parameters Any, and CEL blackboard assignments.
+    calc_nodes = [
+      n
+      for n in all_nodes
+      if n.HasField("task")
+      and n.task.HasField("execute_code")
+      and "Calculate & Update Dynamic Grasp" in n.name
+    ]
+    self.assertLen(calc_nodes, 1)
+    exec_code = calc_nodes[0].task.execute_code
+    self.assertNotEmpty(exec_code.parameter_message_full_name)
+    self.assertNotEmpty(exec_code.file_descriptor_set.file)
+
+    params_msg = skill_utils.create_message_from_file_descriptor_set(
+      exec_code.file_descriptor_set,
+      exec_code.parameter_message_full_name,
+    )
+    self.assertTrue(exec_code.parameters.proto.Unpack(params_msg))
+    expected_offset_z = load_app_config(config_path).cycle.approach_offset_z
+    self.assertAlmostEqual(
+      params_msg.approach_offset_z, expected_offset_z, places=5
+    )
+    self.assertEqual(params_msg.parent_object, "root")
+    self.assertEqual(params_msg.pregrasp_frame_name, "pre_grasp")
+    self.assertEqual(params_msg.grasp_frame_name, "grasp")
+    self.assertEqual(params_msg.camera_name, "orbbec_camera")
+    self.assertEqual(params_msg.tool_object_name, "gripper")
+    self.assertEqual(params_msg.tool_frame_name, "tool_frame")
+
+    assignment_map = {
+      a.path: a.cel_expression for a in exec_code.parameters.assign
+    }
+    for pose_field in (
+      "pos_x",
+      "pos_y",
+      "pos_z",
+      "ori_x",
+      "ori_y",
+      "ori_z",
+      "ori_w",
+    ):
+      self.assertIn(pose_field, assignment_map)
+      self.assertIn("estimates[0].root_t_target.", assignment_map[pose_field])
+
   def test_tier1_omts_and_lab_bb_01_tree_proto_serialization_and_descriptors(
     self,
   ) -> None:
@@ -1559,73 +1638,41 @@ class HermeticSolutionAndBehaviorTreeContractTest(absltest.TestCase):
       "ai.intrinsic.gripper_cmd_skill",
       "ai.intrinsic.capture_images",
       "ai.intrinsic.estimate_pose_multi_view",
+      "ai.intrinsic.execute_geometric_trajectory",
     }
     self.assertTrue(expected_skills.issubset(set(self.skill_infos.keys())))
 
-    for config_path, use_dio, num_cycles in (
-      ("configs/omts/app_config.yaml", False, 1),
-      ("configs/omts/app_config.yaml", True, 2),
-      ("configs/lab_bb_01/app_config.yaml", False, 0),
-    ):
+    cases = [
+      (
+        "configs/omts/app_config.yaml",
+        False,
+        1,
+        MotionPlannerType.INTRINSIC,
+      ),
+      (
+        "configs/omts/app_config.yaml",
+        True,
+        2,
+        MotionPlannerType.INTRINSIC,
+      ),
+      (
+        "configs/lab_bb_01/app_config.yaml",
+        False,
+        0,
+        MotionPlannerType.INTRINSIC,
+      ),
+    ]
+
+    for config_path, use_dio, num_cycles, motion_planner in cases:
       with self.subTest(
-        config_path=config_path, use_dio=use_dio, num_cycles=num_cycles
+        config_path=config_path,
+        use_dio=use_dio,
+        num_cycles=num_cycles,
+        motion_planner=motion_planner.value,
       ):
-        _, bt_proto = self._build_real_tree_for_config(
-          config_path,
-          use_dio_gripper=use_dio,
-          num_cycles_override=num_cycles,
+        self._assert_tier1_tree_proto(
+          config_path, use_dio, num_cycles, motion_planner
         )
-        all_nodes = _iter_tree_nodes(bt_proto.root)
-        self.assertNotEmpty(all_nodes)
-        if num_cycles != 1:
-          self.assertTrue(bt_proto.root.HasField("loop"))
-
-        # Verify OrbbecVision._create_frame_calc_script_task generated a real
-        # FileDescriptorSet, packed parameters Any, and CEL blackboard assignments.
-        calc_nodes = [
-          n
-          for n in all_nodes
-          if n.HasField("task")
-          and n.task.HasField("execute_code")
-          and "Calculate & Update Dynamic Grasp" in n.name
-        ]
-        self.assertLen(calc_nodes, 1)
-        exec_code = calc_nodes[0].task.execute_code
-        self.assertNotEmpty(exec_code.parameter_message_full_name)
-        self.assertNotEmpty(exec_code.file_descriptor_set.file)
-
-        params_msg = skill_utils.create_message_from_file_descriptor_set(
-          exec_code.file_descriptor_set,
-          exec_code.parameter_message_full_name,
-        )
-        self.assertTrue(exec_code.parameters.proto.Unpack(params_msg))
-        expected_offset_z = load_app_config(config_path).cycle.approach_offset_z
-        self.assertAlmostEqual(
-          params_msg.approach_offset_z, expected_offset_z, places=5
-        )
-        self.assertEqual(params_msg.parent_object, "root")
-        self.assertEqual(params_msg.pregrasp_frame_name, "pre_grasp")
-        self.assertEqual(params_msg.grasp_frame_name, "grasp")
-        self.assertEqual(params_msg.camera_name, "orbbec_camera")
-        self.assertEqual(params_msg.tool_object_name, "gripper")
-        self.assertEqual(params_msg.tool_frame_name, "tool_frame")
-
-        assignment_map = {
-          a.path: a.cel_expression for a in exec_code.parameters.assign
-        }
-        for pose_field in (
-          "pos_x",
-          "pos_y",
-          "pos_z",
-          "ori_x",
-          "ori_y",
-          "ori_z",
-          "ori_w",
-        ):
-          self.assertIn(pose_field, assignment_map)
-          self.assertIn(
-            "estimates[0].root_t_target.", assignment_map[pose_field]
-          )
 
   def test_tier1_proto_builder_handles_field_metadata_options_and_maps(
     self,
@@ -1682,6 +1729,76 @@ class HermeticSolutionAndBehaviorTreeContractTest(absltest.TestCase):
     ):
       _assert_platform_feature_flags_support_tree(bt_proto, broken_template)
 
+  def _assert_tier2_manifest_for_case(
+    self,
+    cell_key: str,
+    config_path: str,
+    motion_planner: MotionPlannerType,
+  ) -> None:
+    registered_skill_ids = set(self.skill_infos.keys())
+    _, bt_proto = self._build_real_tree_for_config(
+      config_path,
+      motion_planner=motion_planner,
+    )
+    behavior_calls = [
+      n.task.call_behavior
+      for n in _iter_tree_nodes(bt_proto.root)
+      if n.HasField("task") and n.task.HasField("call_behavior")
+    ]
+    self.assertNotEmpty(behavior_calls)
+
+    invoked_skill_ids = {call.skill_id for call in behavior_calls}
+    if motion_planner == MotionPlannerType.MOVEIT:
+      self.assertIn("ai.intrinsic.moveit_plan_motion_skill", invoked_skill_ids)
+      self.assertIn(
+        "ai.intrinsic.execute_geometric_trajectory", invoked_skill_ids
+      )
+      self.assertNotIn("ai.intrinsic.move_robot", invoked_skill_ids)
+    else:
+      self.assertIn("ai.intrinsic.move_robot", invoked_skill_ids)
+
+    for call in behavior_calls:
+      self.assertIn(
+        call.skill_id,
+        registered_skill_ids,
+        f"Skill '{call.skill_id}' invoked by BehaviorTree is missing "
+        f"from omts_solution ({cell_key}, {motion_planner.value})!",
+      )
+      skill_info = self.skill_infos[call.skill_id]
+      param_msg = skill_info.create_param_message()
+      self.assertTrue(
+        call.parameters.Unpack(param_msg),
+        f"Failed to unpack BehaviorCall.parameters for skill "
+        f"'{call.skill_id}' into "
+        f"'{skill_info.parameter_message_full_name}'",
+      )
+      if call.skill_id == "ai.intrinsic.enable_gripper":
+        self.assertEqual(param_msg.gripper.name, "schunk_egp_64nnb")
+      param_fields = skill_info.parameter_descriptor().fields_by_name
+      for assignment in call.assignments:
+        root_field = assignment.parameter_path.split("[")[0].split(".")[0]
+        self.assertIn(
+          root_field,
+          param_fields,
+          f"Invalid parameter_path '{assignment.parameter_path}' on "
+          f"'{skill_info.parameter_message_full_name}'",
+        )
+      if call.skill_id == "ai.intrinsic.execute_geometric_trajectory":
+        path_assignments = [
+          a for a in call.assignments if a.parameter_path == "path"
+        ]
+        self.assertLen(path_assignments, 1)
+        self.assertTrue(
+          path_assignments[0].cel_expression.endswith(".path"),
+          f"Unexpected path CEL expression: "
+          f"'{path_assignments[0].cel_expression}'",
+        )
+
+    if cell_key == "omts":
+      self.assertIn("ai.intrinsic.enable_gripper", invoked_skill_ids)
+    else:
+      self.assertNotIn("ai.intrinsic.enable_gripper", invoked_skill_ids)
+
   def test_tier2_solution_manifest_skill_and_parameter_schema_completeness(
     self,
   ) -> None:
@@ -1694,72 +1811,53 @@ class HermeticSolutionAndBehaviorTreeContractTest(absltest.TestCase):
     self.assertIn("moveit_planning_service", omts_instances)
     self.assertIn("moveit_planning_service", lab_instances)
 
-    registered_skill_ids = set(self.skill_infos.keys())
-
     for cell_key, config_path in (
       ("omts", "configs/omts/app_config.yaml"),
       ("lab_bb_01", "configs/lab_bb_01/app_config.yaml"),
     ):
-      _, bt_proto = self._build_real_tree_for_config(config_path)
-      behavior_calls = [
-        n.task.call_behavior
-        for n in _iter_tree_nodes(bt_proto.root)
-        if n.HasField("task") and n.task.HasField("call_behavior")
-      ]
-      self.assertNotEmpty(behavior_calls)
-
-      for call in behavior_calls:
-        self.assertIn(
-          call.skill_id,
-          registered_skill_ids,
-          f"Skill '{call.skill_id}' invoked by BehaviorTree is missing from "
-          f"omts_solution ({cell_key})!",
+      with self.subTest(
+        cell_key=cell_key, motion_planner=MotionPlannerType.INTRINSIC.value
+      ):
+        self._assert_tier2_manifest_for_case(
+          cell_key, config_path, MotionPlannerType.INTRINSIC
         )
-        skill_info = self.skill_infos[call.skill_id]
-        param_msg = skill_info.create_param_message()
-        self.assertTrue(
-          call.parameters.Unpack(param_msg),
-          f"Failed to unpack BehaviorCall.parameters for skill '{call.skill_id}' "
-          f"into '{skill_info.parameter_message_full_name}'",
-        )
-        if call.skill_id == "ai.intrinsic.enable_gripper":
-          self.assertEqual(param_msg.gripper.name, "schunk_egp_64nnb")
-        param_fields = skill_info.parameter_descriptor().fields_by_name
-        for assignment in call.assignments:
-          root_field = assignment.parameter_path.split("[")[0].split(".")[0]
-          self.assertIn(
-            root_field,
-            param_fields,
-            f"Invalid parameter_path '{assignment.parameter_path}' on "
-            f"'{skill_info.parameter_message_full_name}'",
-          )
 
-      invoked_skill_ids = {call.skill_id for call in behavior_calls}
-      if cell_key == "omts":
-        self.assertIn("ai.intrinsic.enable_gripper", invoked_skill_ids)
-      else:
-        self.assertNotIn("ai.intrinsic.enable_gripper", invoked_skill_ids)
-
-  def test_tier2_executive_concurrency_contract_catches_status_18201(
-    self,
+  def _assert_tier2_concurrency_for_planner(
+    self, motion_planner: MotionPlannerType
   ) -> None:
     for config_path in (
       "configs/omts/app_config.yaml",
       "configs/lab_bb_01/app_config.yaml",
     ):
-      _, bt_proto = self._build_real_tree_for_config(config_path)
-      _assert_no_parallel_universe_lock_conflicts(bt_proto)
+      with self.subTest(
+        config_path=config_path, motion_planner=motion_planner.value
+      ):
+        _, bt_proto = self._build_real_tree_for_config(
+          config_path,
+          motion_planner=motion_planner,
+        )
+        _assert_no_parallel_universe_lock_conflicts(bt_proto)
 
     config = load_app_config("configs/omts/app_config.yaml")
     solution = FakeSolution(
       self.skill_infos,
       world_objects=self.cell_world_objects["omts"],
     )
-    robot = Robot(solution=solution, config=config.robot)
+    motion_backend = create_motion_backend(
+      planner_type=motion_planner,
+      solution=solution,
+      robot_config=config.robot,
+      motion_config=config.motion,
+    )
+    robot = Robot(
+      solution=solution,
+      config=config.robot,
+      motion_backend=motion_backend,
+    )
     assert config.machine is not None
     machine = DioCncMachine(solution=solution, config=config.machine)
     illegal_parallel_tree = bt.BehaviorTree(
-      name="Illegal Parallel Tree",
+      name=f"Illegal Parallel Tree ({motion_planner.value})",
       root=bt.Parallel(
         name="Concurrent Door & Motion",
         children=[
@@ -1772,6 +1870,30 @@ class HermeticSolutionAndBehaviorTreeContractTest(absltest.TestCase):
       AssertionError, "Executive StatusCode 18201 conflict"
     ):
       _assert_no_parallel_universe_lock_conflicts(illegal_parallel_tree.proto)
+
+  def test_tier2_executive_concurrency_contract_catches_status_18201(
+    self,
+  ) -> None:
+    self._assert_tier2_concurrency_for_planner(MotionPlannerType.INTRINSIC)
+
+  def test_tier1_and_tier2_moveit_motion_planner_contracts(self) -> None:
+    if "ai.intrinsic.moveit_plan_motion_skill" not in self.skill_infos:
+      self.skipTest(
+        "ai.intrinsic.moveit_plan_motion_skill not bundled in v0.1.0 release"
+      )
+    for cell_key, config_path in (
+      ("omts", "configs/omts/app_config.yaml"),
+      ("lab_bb_01", "configs/lab_bb_01/app_config.yaml"),
+    ):
+      with self.subTest(stage="tier1", cell_key=cell_key):
+        self._assert_tier1_tree_proto(
+          config_path, False, 1, MotionPlannerType.MOVEIT
+        )
+      with self.subTest(stage="tier2_manifest", cell_key=cell_key):
+        self._assert_tier2_manifest_for_case(
+          cell_key, config_path, MotionPlannerType.MOVEIT
+        )
+    self._assert_tier2_concurrency_for_planner(MotionPlannerType.MOVEIT)
 
 
 if __name__ == "__main__":
