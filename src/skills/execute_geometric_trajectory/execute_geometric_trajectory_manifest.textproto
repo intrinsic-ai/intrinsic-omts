@@ -1,0 +1,86 @@
+# proto-file: intrinsic/skills/proto/skill_manifest.proto
+# proto-message: intrinsic_proto.skills.SkillManifest
+
+# Copyright 2026 Intrinsic Innovation LLC
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+id {
+  package: "ai.intrinsic"
+  name: "execute_geometric_trajectory"
+}
+display_name: "Execute geometric trajectory"
+vendor {
+  display_name: "OMTS"
+}
+documentation {
+  description:
+    "Time-parameterizes a geometric joint path with B-spline corner blending "
+    "and TOPP-RA subject to ICON application limits, optionally validates "
+    "post-smoothing collisions against Object World, and executes the "
+    "resulting JointTrajectoryPVA on ICON."
+}
+options {
+  supports_cancellation: true
+  cancellation_ready_timeout {
+    seconds: 30
+  }
+  cc_config {
+    create_skill: "::intrinsic::skills::ExecuteGeometricTrajectory::CreateSkill"
+  }
+}
+dependencies {}
+parameter {
+  message_full_name: "intrinsic_proto.skills.ExecuteGeometricTrajectoryParams"
+  default_value {
+    type_url: "type.googleapis.com/intrinsic_proto.skills.ExecuteGeometricTrajectoryParams"
+  }
+}
+return_type {
+  message_full_name: "intrinsic_proto.skills.ExecuteGeometricTrajectoryReturnValue"
+}
+status_info: [
+  {
+    code: 10101
+    title: "Start Position Drift Error"
+    recovery_instructions:
+      "The robot moved after planning. Replan from the current robot pose."
+  },
+  {
+    code: 10201
+    title: "Collision Validation Error"
+    recovery_instructions:
+      "The smoothed trajectory collides with the scene. Reduce "
+      "blending_radius_rad or replan."
+  },
+  {
+    code: 10501
+    title: "Joint Limit Error"
+    recovery_instructions:
+      "Check waypoint dimensions, finite values, joint limits, and "
+      "joint_limits_override bounds."
+  },
+  {
+    code: 10601
+    title: "Time Parameterization Error"
+    recovery_instructions:
+      "TOPP-RA could not parameterize the geometric path. Verify waypoint "
+      "spacing and dynamic limits."
+  },
+  {
+    code: 10701
+    title: "ICON Execution Error"
+    recovery_instructions:
+      "Inspect ICON controller state, settling timeout, and robot faults."
+  }
+]
