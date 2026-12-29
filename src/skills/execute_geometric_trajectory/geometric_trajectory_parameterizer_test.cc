@@ -222,7 +222,8 @@ TEST(GeometricTrajectoryParameterizerTest, CornerBlendingReducesDuration) {
   EXPECT_LT(blended->duration_sec, sharp->duration_sec);
 }
 
-TEST(GeometricTrajectoryParameterizerTest, RejectsInvalidPathsWith10501) {
+TEST(GeometricTrajectoryParameterizerTest,
+     RejectsInvalidPathsWithJointLimitError) {
   const JointLimits limits = MakeSixDofLimits();
 
   // Empty path.
@@ -289,7 +290,7 @@ TEST(GeometricTrajectoryParameterizerTest,
 }
 
 TEST(GeometricTrajectoryParameterizerTest,
-     MergeJointLimitsRejectsEmptyPositionRangeWith10501) {
+     MergeJointLimitsRejectsEmptyPositionRangeWithJointLimitError) {
   JointLimitsUpdate update;
   FillRepeated(update.mutable_min_position(),
                {1.0, -3.0, -3.0, -3.0, -3.0, -3.0});
@@ -299,7 +300,7 @@ TEST(GeometricTrajectoryParameterizerTest,
 }
 
 TEST(GeometricTrajectoryParameterizerTest,
-     MergeJointLimitsRejectsInvalidOverrideValuesWith10501) {
+     MergeJointLimitsRejectsInvalidOverrideValuesWithJointLimitError) {
   const JointLimits app = MakeSixDofLimits();
   const double nan = std::numeric_limits<double>::quiet_NaN();
   const double inf = std::numeric_limits<double>::infinity();
@@ -399,7 +400,7 @@ class GeometricTrajectoryParameterizerWorldTest : public Test {
 };
 
 TEST_F(GeometricTrajectoryParameterizerWorldTest,
-       CollisionValidationAndDisableShortCircuit) {
+       CollisionValidationAndSkipWhenDisabled) {
   // Disabling collision checking returns std::nullopt without error.
   CollisionSettings disabled;
   disabled.set_disable_collision_checking(true);
@@ -484,7 +485,7 @@ TEST_F(GeometricTrajectoryParameterizerWorldTest,
 }
 
 TEST_F(GeometricTrajectoryParameterizerWorldTest,
-       InvalidCollisionCheckSpacingReturns10501) {
+       InvalidCollisionCheckSpacingReturnsJointLimitError) {
   for (const double spacing_rad :
        {-0.01, 0.0, std::numeric_limits<double>::quiet_NaN(),
         std::numeric_limits<double>::infinity()}) {
