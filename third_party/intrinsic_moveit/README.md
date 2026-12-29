@@ -126,32 +126,37 @@ flowchart TD
 When `--motion_planner=moveit` is selected, `MoveItTwoStageMotionBackend` replaces single-skill `move_robot` calls with a two-skill sequence (wrapped in `bt.Retry` whenever `moveit_retry_attempts > 1`) while leaving `move_to_contact` native:
 
 ```mermaid
-flowchart TD
-    subgraph OMTS["1. OMTS Client (MoveItTwoStageMotionBackend)"]
-        Retry["bt.Retry (when retry_attempts > 1)"]
-        PlanTask["Stage 1: ai.intrinsic.moveit_plan_motion_skill"]
-        ExecTask["Stage 2: ai.intrinsic.execute_geometric_trajectory"]
-        Retry --> PlanTask
-        PlanTask -->|"Blackboard Path (ICON joint order)"| ExecTask
+flowchart LR
+    subgraph OMTS["intrinsic-omts: OMTS App and Motion Backend"]
+        direction TB
+        ROB["MoveItTwoStageMotionBackend"]
+        S1["Stage 1: ai.intrinsic.moveit_plan_motion_skill"]
+        S2["Stage 2: ai.intrinsic.execute_geometric_trajectory"]
+        ROB -->|"Per move: bt.Retry > bt.Sequence"| S1
+        S1 -->|"planned geometric trajectory"| S2
     end
 
-    subgraph MoveIt["2. MoveIt Planning Service"]
-        Action["/motion_planning/plan_motion (ROS 2 Action over Zenoh)"]
-        Pipeline["MotionPlanningPipeline\n- Per-request ObjectWorld world_id diff scene\n- Live ObjectWorld joint_application_limits\n- OMPL / Pilz + dense collision check"]
-        Action --- Pipeline
+    subgraph MOVEIT["intrinsic-moveit: Planning Skill and Service"]
+        SKILL["MoveItPlanMotionSkill::PlanImpl()"]
+        NODE["moveit_planning_node"]
+        PIPE["MotionPlanningPipeline"]
+        SKILL -->|"PlanMotion.action goal"| NODE
+        NODE --- PIPE
+        PIPE -->|"JointTrajectory\n(planned geometric trajectory)"| SKILL
     end
 
-    subgraph Runtime["3. Intrinsic Core Runtime"]
-        World["ObjectWorld Service"]
-        Param["Time parameterization (B-spline + TOPP-RA) + CheckCollisions"]
-        ICON["ICON Realtime Control"]
-        Param --> ICON
+    subgraph EXEC["intrinsic-omts: Trajectory Parameterizer and Intrinsic Core"]
+        PARAM["ParameterizeGeometricPath()\n(B-spline + TOPP-RA + CheckCollisions)"]
+        ICON["ICON Control\n(ExecuteJointTrajectory)"]
+        WORLD["ObjectWorld\n(gRPC / world_id)"]
+        S2 --> PARAM
+        PARAM -->|"JointTrajectoryPVA"| ICON
+        ICON -->|"Sync sensed joints on exit"| WORLD
+        PIPE -->|"Snapshot scene objects\nand joint limits"| WORLD
+        SKILL -->|"Read target frames\nand start joints"| WORLD
     end
 
-    PlanTask -->|"PlanMotion goal"| Action
-    Pipeline -->|"Snapshot world_id + limits"| World
-    ExecTask -->|"Drift check + smooth + validate"| Param
-    ICON -->|"Sync final joints on exit"| World
+    S1 --- SKILL
 ```
 
 - **Per-Request Scene Isolation**: Unlike MTC grasp planning (which reads `/monitored_planning_scene`), `MotionPlanningPipeline` snapshots `ObjectWorld` directly for each request's `world_id` into a `PlanningScene::diff()`, so `--simulation_mode=preview` and `fast_preview` work without mutating live scene state and `moveit_settle_seconds` defaults to `0.0`. Waypoints are remapped into ICON's fixed joint order (`shoulder_pan_joint` through `wrist_3_joint`) because MoveIt's internal joint ordering can differ from ICON.
