@@ -59,6 +59,7 @@ _OMTS_SKILL_ASSETS = [
     ":hand_e_gripper_cmd_skill_asset",
     ":moveit_plan_grasp_skill_asset",
     "//src/skills/antipodal_mesh_plan_grasp:antipodal_mesh_plan_grasp_skill",
+    "//src/skills/execute_geometric_trajectory:execute_geometric_trajectory_skill",
     "@intrinsic-core//intrinsic_control/intrinsic/icon/skills:dio_read_input_skill",
     "@intrinsic-core//intrinsic_control/intrinsic/icon/skills:dio_set_output_skill",
     "@intrinsic-core//intrinsic_perception/intrinsic/perception/skills:capture_images_skill",
@@ -398,6 +399,7 @@ solution_manifest_only(
         ":BUILD",
         ":hand_e_gripper_cmd_skill_manifest",
         ":moveit_plan_grasp_skill_manifest",
+        "//src/skills/execute_geometric_trajectory:execute_geometric_trajectory_manifest",
     ],
     skills = _OMTS_SKILL_ASSETS,
 )
