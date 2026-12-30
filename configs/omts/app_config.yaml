@@ -67,7 +67,7 @@ grasp:
   antipodal_mesh_gripper: "robotiq_hande"
 
 motion:
-  planner: "intrinsic"
+  planner: "default"
   # moveit_* and blending fields below apply when planner is "moveit"
   # (or when --motion_planner=moveit is passed on the CLI).
   moveit_group_name: "ur_manipulator"

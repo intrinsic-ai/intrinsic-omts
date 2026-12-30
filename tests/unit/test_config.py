@@ -550,13 +550,13 @@ class GraspPlannerSelectionTest(absltest.TestCase):
 class MotionConfigTest(absltest.TestCase):
   """Unit tests for the `MotionConfig` dataclass and YAML loading."""
 
-  def test_defaults_to_intrinsic(self) -> None:
+  def test_defaults_to_default_planner(self) -> None:
     config = MotionConfig()
-    self.assertEqual(config.planner_type, MotionPlannerType.INTRINSIC)
+    self.assertEqual(config.planner_type, MotionPlannerType.DEFAULT)
     self.assertEqual(config.moveit_retry_attempts, 2)
     self.assertAlmostEqual(config.blending_radius_rad, 0.05)
 
-  def test_omitted_motion_section_defaults_to_intrinsic(self) -> None:
+  def test_omitted_motion_section_uses_default_planner(self) -> None:
     raw = yaml.safe_load(
       pathlib.Path("configs/omts/app_config.yaml").read_text(encoding="utf-8")
     )
@@ -566,18 +566,16 @@ class MotionConfigTest(absltest.TestCase):
       tmp_path = tmp.name
 
     config = load_app_config(tmp_path)
-    self.assertEqual(config.motion.planner_type, MotionPlannerType.INTRINSIC)
+    self.assertEqual(config.motion.planner_type, MotionPlannerType.DEFAULT)
 
-  def test_shipped_cell_configs_default_to_intrinsic(self) -> None:
+  def test_shipped_cell_configs_use_default_planner(self) -> None:
     for path in (
       "configs/omts/app_config.yaml",
       "configs/lab_bb_01/app_config.yaml",
     ):
       with self.subTest(path=path):
         config = load_app_config(path)
-        self.assertEqual(
-          config.motion.planner_type, MotionPlannerType.INTRINSIC
-        )
+        self.assertEqual(config.motion.planner_type, MotionPlannerType.DEFAULT)
         self.assertEqual(config.motion.moveit_group_name, "ur_manipulator")
         self.assertEqual(config.motion.moveit_tool_frame_name, "hande_tcp")
 
@@ -616,9 +614,9 @@ class MotionBackendFactoryTest(absltest.TestCase):
     super().setUp()
     self.robot_cfg = load_app_config("configs/omts/app_config.yaml").robot
 
-  def test_intrinsic_returns_default_backend(self) -> None:
+  def test_default_planner_returns_default_backend(self) -> None:
     backend = create_motion_backend(
-      planner_type=MotionPlannerType.INTRINSIC,
+      planner_type=MotionPlannerType.DEFAULT,
       solution=mock.MagicMock(),
       robot_config=self.robot_cfg,
       motion_config=MotionConfig(),

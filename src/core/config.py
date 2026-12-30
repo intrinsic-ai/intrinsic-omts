@@ -366,11 +366,11 @@ class GraspConfig:
 class MotionConfig:
   """Selects and tunes the motion planning backend for robot arm moves.
 
-  Only `planner` is meaningful for the built-in `'intrinsic'` backend. The
-  remaining fields tune the MoveIt two-stage backend and are ignored otherwise.
+  Only `planner` is meaningful for the built-in `'default'` backend. The
+  remaining fields tune the MoveIt Motion backend and are ignored otherwise.
 
   Attributes:
-      planner: Motion planner backend (`'intrinsic'` or `'moveit'`).
+      planner: Motion planner backend (`'default'` or `'moveit'`).
       moveit_group_name: MoveIt planning group for the robot arm.
       moveit_tool_frame_name: MoveIt SRDF link used as the moving TCP.
       moveit_timeout_ms: Motion planning timeout in milliseconds.
@@ -379,7 +379,7 @@ class MotionConfig:
         `execute_geometric_trajectory`.
   """
 
-  planner: str = MotionPlannerType.INTRINSIC.value
+  planner: str = MotionPlannerType.DEFAULT.value
   moveit_group_name: str = "ur_manipulator"
   moveit_tool_frame_name: str = "hande_tcp"
   moveit_timeout_ms: float = 15000.0
@@ -432,7 +432,7 @@ class AppConfig:
       machine: Optional CNC enclosure, vise, and handshake configuration.
       grasp: Grasp planner selection. Defaults to the built-in cuboid-center
         planner when the section is omitted.
-      motion: Motion planner selection. Defaults to the built-in Intrinsic
+      motion: Motion planner selection. Defaults to the built-in default
         planner when the section is omitted.
   """
 

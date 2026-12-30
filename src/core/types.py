@@ -72,14 +72,15 @@ class MotionPlannerType(enum.Enum):
   """Backend that plans and executes collision-free robot arm motions.
 
   Attributes:
-      INTRINSIC: Built-in motion planning via `ai.intrinsic.move_robot` and
+      DEFAULT: Built-in motion planning via `ai.intrinsic.move_robot` and
         `ai.intrinsic.motion_planner_service`.
       MOVEIT: Two-stage MoveIt 2 planning via
-        `ai.intrinsic.moveit_plan_motion_skill` followed by B-spline/TOPP-RA
-        execution via `ai.intrinsic.execute_geometric_trajectory`.
+        `ai.intrinsic.moveit_plan_motion_skill` followed by time
+        parameterization and trajectory execution via
+        `ai.intrinsic.execute_geometric_trajectory`.
   """
 
-  INTRINSIC = "intrinsic"
+  DEFAULT = "default"
   MOVEIT = "moveit"
 
 

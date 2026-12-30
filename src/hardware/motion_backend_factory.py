@@ -14,7 +14,7 @@
 
 """Construction of the configured motion planning backend.
 
-Supports `INTRINSIC` (built-in `ai.intrinsic.move_robot`) and `MOVEIT`
+Supports `DEFAULT` (built-in `ai.intrinsic.move_robot`) and `MOVEIT`
 (two-stage MoveIt 2 planning plus `execute_geometric_trajectory`). Isolates
 third-party MoveIt imports to this factory so `Robot` and behavior trees depend
 only on `MotionBackendInterface`.
@@ -54,7 +54,7 @@ def create_motion_backend(
       ValueError: If `planner_type` is unhandled, or if MoveIt is selected and
         either required skill is missing from the solution.
   """
-  if planner_type is MotionPlannerType.INTRINSIC:
+  if planner_type is MotionPlannerType.DEFAULT:
     return DefaultMotionBackend(
       solution=solution,
       config=robot_config,

@@ -1505,7 +1505,7 @@ class HermeticSolutionAndBehaviorTreeContractTest(absltest.TestCase):
     config_path: str,
     use_dio_gripper: bool = False,
     num_cycles_override: int | None = 1,
-    motion_planner: MotionPlannerType = MotionPlannerType.INTRINSIC,
+    motion_planner: MotionPlannerType = MotionPlannerType.DEFAULT,
   ) -> tuple[bt.BehaviorTree, behavior_tree_pb2.BehaviorTree]:
     config = load_app_config(config_path)
     cell_key = "lab_bb_01" if "lab_bb_01" in config_path else "omts"
@@ -1647,19 +1647,19 @@ class HermeticSolutionAndBehaviorTreeContractTest(absltest.TestCase):
         "configs/omts/app_config.yaml",
         False,
         1,
-        MotionPlannerType.INTRINSIC,
+        MotionPlannerType.DEFAULT,
       ),
       (
         "configs/omts/app_config.yaml",
         True,
         2,
-        MotionPlannerType.INTRINSIC,
+        MotionPlannerType.DEFAULT,
       ),
       (
         "configs/lab_bb_01/app_config.yaml",
         False,
         0,
-        MotionPlannerType.INTRINSIC,
+        MotionPlannerType.DEFAULT,
       ),
     ]
 
@@ -1816,10 +1816,10 @@ class HermeticSolutionAndBehaviorTreeContractTest(absltest.TestCase):
       ("lab_bb_01", "configs/lab_bb_01/app_config.yaml"),
     ):
       with self.subTest(
-        cell_key=cell_key, motion_planner=MotionPlannerType.INTRINSIC.value
+        cell_key=cell_key, motion_planner=MotionPlannerType.DEFAULT.value
       ):
         self._assert_tier2_manifest_for_case(
-          cell_key, config_path, MotionPlannerType.INTRINSIC
+          cell_key, config_path, MotionPlannerType.DEFAULT
         )
 
   def _assert_tier2_concurrency_for_planner(
@@ -1871,10 +1871,10 @@ class HermeticSolutionAndBehaviorTreeContractTest(absltest.TestCase):
     ):
       _assert_no_parallel_universe_lock_conflicts(illegal_parallel_tree.proto)
 
-  def test_tier2_executive_concurrency_contract_catches_status_18201(
+  def test_tier2_executive_concurrency_contract_catches_universe_lock_conflict(
     self,
   ) -> None:
-    self._assert_tier2_concurrency_for_planner(MotionPlannerType.INTRINSIC)
+    self._assert_tier2_concurrency_for_planner(MotionPlannerType.DEFAULT)
 
   def test_tier1_and_tier2_moveit_motion_planner_contracts(self) -> None:
     if "ai.intrinsic.moveit_plan_motion_skill" not in self.skill_infos:

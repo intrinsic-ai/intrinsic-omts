@@ -70,7 +70,7 @@ _MOTION_PLANNER = flags.DEFINE_enum_class(
   "motion_planner",
   None,
   MotionPlannerType,
-  "Optional override for the motion planner backend ('intrinsic' or "
+  "Optional override for the motion planner backend ('default' or "
   "'moveit'), taking precedence over the 'motion' section of the cell config.",
 )
 

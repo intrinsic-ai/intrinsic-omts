@@ -49,7 +49,7 @@ grasp:
   moveit_settle_seconds: 0.3
 
 motion:
-  planner: "intrinsic"
+  planner: "default"
   # moveit_* and blending fields below apply when planner is "moveit"
   # (or when --motion_planner=moveit is passed on the CLI).
   moveit_group_name: "ur_manipulator"
