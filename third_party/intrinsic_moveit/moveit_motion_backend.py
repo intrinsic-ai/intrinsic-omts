@@ -285,12 +285,12 @@ class MoveItMotionBackend(MotionBackendInterface):
     if allow_tool_z_rotation:
       raise NotImplementedError(
         "MoveItMotionBackend does not support "
-        "allow_tool_z_rotation=True in v1; use --motion_planner=intrinsic."
+        "allow_tool_z_rotation=True in v1; use --motion_planner=default."
       )
     if moving_frame_offset is not None:
       raise NotImplementedError(
         "MoveItMotionBackend does not support moving_frame_offset "
-        "in v1; use --motion_planner=intrinsic."
+        "in v1; use --motion_planner=default."
       )
 
     target_desc = (
