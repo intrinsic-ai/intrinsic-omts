@@ -307,7 +307,7 @@ The grasp planner defaults to `cuboid_center`, which derives a top-down grasp
 from the pose estimate and needs no extra services. `--grasp_planner` overrides
 the `grasp.planner` field in `app_config.yaml` for a single run; set that field
 instead to make the choice permanent for a cell. Similarly, the motion planner
-defaults to `intrinsic` (`ai.intrinsic.move_robot`), and `--motion_planner`
+defaults to `default` (`ai.intrinsic.move_robot`), and `--motion_planner`
 overrides `motion.planner` for a single run. The `grasp.moveit_*` and `motion`
 tuning fields only apply when the corresponding `moveit` backend is selected.
 
@@ -387,7 +387,7 @@ planning works out of the box. You can also run the standalone
 `moveit_plan_grasp_and_move` CLI tool alongside it to bring up and debug grasp
 candidates outside a production cycle.
 
-MoveIt motion planning is an opt-in alternative to the built-in `intrinsic`
+MoveIt motion planning is an opt-in alternative to the built-in `default`
 (`move_robot`) motion planner, also supporting both `omts` and `lab_bb_01`.
 `//:omts_solution` ships `ai.intrinsic.execute_geometric_trajectory`, while
 using `--motion_planner=moveit` additionally requires sideloading

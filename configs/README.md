@@ -22,7 +22,7 @@ and hardware/service configuration manifests (`.textproto`).
   The optional `grasp:` section selects the grasp planning backend
   (`cuboid_center`, the default when omitted, `moveit`, or the simulation-only
   `antipodal_mesh`), and the optional `motion:` section selects the motion
-  planning backend (`intrinsic`, the default when omitted, or `moveit`); backend
+  planning backend (`default` when omitted, or `moveit`); backend
   tuning fields (`moveit_*`, `antipodal_mesh_*`, `blending_radius_rad`) apply
   only when that backend is selected.
 * **`*.updates.pbtxt`**: `ObjectWorldUpdates` protos defining kinematic tree

@@ -13,7 +13,7 @@ MoveIt 2, and MoveIt Task Constructor (MTC).
   them via `ai.intrinsic.execute_geometric_trajectory` (B-spline smoothing,
   TOPP-RA, post-smoothing Object World collision checks, and ICON tracking).
   Choose it with `--motion_planner=moveit` or `motion: {planner: "moveit"}` in
-  `app_config.yaml` (defaults to `intrinsic` / `move_robot`).
+  `app_config.yaml` (defaults to `default` / `move_robot`).
 
 Both OMTS workcell configurations are supported (`omts` UR5e and `lab_bb_01`
 UR3e).
@@ -185,7 +185,7 @@ In the other direction, exactly two first-party targets reach in here:
 [`//src/hardware:motion_backend_factory`](../../src/hardware/motion_backend_factory.py), the
 factories mapping `GraspPlannerType.MOVEIT` and `MotionPlannerType.MOVEIT` to
 their MoveIt implementations. Nothing else first-party imports this package, so
-the default `cuboid_center` and `intrinsic` backends never touch it.
+the built-in `cuboid_center` and `default` backends never touch it.
 
 ---
 
@@ -473,7 +473,7 @@ bazel run //src:omts_app -- \
 
 To make MoveIt the default motion planner for a cell, configure the optional
 `motion` section in `app_config.yaml` (omitting `motion` defaults to
-`planner: "intrinsic"`):
+`planner: "default"`):
 
 ```yaml
 motion:
