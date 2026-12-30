@@ -82,7 +82,7 @@ def _require_skill(solution: Any, skill_name: str) -> Any:
 
 
 class MoveItMotionBackend(MotionBackendInterface):
-  """Two-stage MoveIt motion backend for single-robot OMTS cells."""
+  """Two-stage MoveIt motion backend for arm motion."""
 
   def __init__(
     self,

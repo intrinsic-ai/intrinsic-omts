@@ -366,6 +366,7 @@ class MoveItMotionBackendTest(absltest.TestCase):
     self.assertIn("collision_settings", self.plan_skill.call_args.kwargs)
     self.assertIn("collision_settings", self.execute_skill.call_args.kwargs)
 
+  # Confirms full Robot integration without requiring move_robot.
   def test_robot_delegates_moves_and_keeps_contact_and_attach(self) -> None:
     del self.solution.skills.ai.intrinsic.move_robot
     robot = Robot(
