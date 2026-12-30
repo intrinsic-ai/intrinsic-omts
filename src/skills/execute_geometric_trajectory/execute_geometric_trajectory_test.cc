@@ -321,7 +321,9 @@ class ExecuteGeometricTrajectoryTest : public Test {
   std::vector<double> initial_joints_;
 };
 
-// Normal multi-waypoint execution succeeds and syncs Object World.
+// Normal multi-waypoint execution succeeds and writes the robot's final sensed
+// joint positions from ICON back to the robot's KinematicObject in Object
+// World so downstream skills see the updated pose.
 TEST_F(ExecuteGeometricTrajectoryTest, ExecuteNormalPathSucceedsAndSyncsWorld) {
   const std::vector<double> goal = OffsetJoint0(0.3);
   bool verified_trajectory = false;
@@ -369,9 +371,8 @@ TEST_F(ExecuteGeometricTrajectoryTest, ExecuteNormalPathSucceedsAndSyncsWorld) {
   EXPECT_NEAR(SyncedJoint0(), goal[0], 1e-6);
 }
 
-// Zero-motion path short-circuits without opening an ICON session.
-TEST_F(ExecuteGeometricTrajectoryTest,
-       ExecuteZeroMotionShortCircuitsWithoutSession) {
+// Zero-motion path succeeds immediately without opening an ICON session.
+TEST_F(ExecuteGeometricTrajectoryTest, ExecuteZeroMotionSkipsIconSession) {
   // Strict mode with zero expected sessions fails if StartSession is called.
   ASSERT_OK_AND_ASSIGN(
       std::unique_ptr<ExecuteGeometricTrajectory> skill,
@@ -389,8 +390,9 @@ TEST_F(ExecuteGeometricTrajectoryTest,
   EXPECT_DOUBLE_EQ(result.trajectory_duration_sec(), 0.0);
 }
 
-// Live ICON start drift > 0.1 rad returns structured error code 10101.
-TEST_F(ExecuteGeometricTrajectoryTest, ExecuteRejectsStartDriftWith10101) {
+// Live ICON start drift > 0.1 rad returns a start position drift error.
+TEST_F(ExecuteGeometricTrajectoryTest,
+       ExecuteRejectsStartDriftWithStartPositionDriftError) {
   ASSERT_OK_AND_ASSIGN(
       std::unique_ptr<ExecuteGeometricTrajectory> skill,
       MakeSkillWithFakeIcon(initial_joints_, /*session_behaviors=*/{}));
@@ -430,8 +432,10 @@ TEST_F(ExecuteGeometricTrajectoryTest, ExecuteAllowsDriftWithinTolerance) {
   EXPECT_THAT(ExecuteSkill(*skill, request, *context), IsOk());
 }
 
-// Empty path is rejected by Execute's CheckStartPositionDrift guard with 10501.
-TEST_F(ExecuteGeometricTrajectoryTest, ExecuteRejectsEmptyPathWith10501) {
+// Empty path is rejected by Execute's CheckStartPositionDrift guard with a
+// joint limit error.
+TEST_F(ExecuteGeometricTrajectoryTest,
+       ExecuteRejectsEmptyPathWithJointLimitError) {
   ASSERT_OK_AND_ASSIGN(
       std::unique_ptr<ExecuteGeometricTrajectory> skill,
       MakeSkillWithFakeIcon(initial_joints_, /*session_behaviors=*/{}));
@@ -485,10 +489,10 @@ TEST_F(ExecuteGeometricTrajectoryTest, ExecuteClampsJointLimitsOverrideInward) {
   EXPECT_LE(max_vel_observed, 0.4 + 1e-3);
 }
 
-// Post-smoothing collision validation rejects a colliding path with 10201 and
-// still syncs Object World via absl::Cleanup.
+// Post-smoothing collision validation rejects a colliding path with a
+// collision validation error and still syncs Object World via absl::Cleanup.
 TEST_F(ExecuteGeometricTrajectoryTest,
-       ExecuteCollisionValidationFailsWith10201AndSyncsWorld) {
+       ExecuteCollisionValidationFailsWithCollisionErrorAndSyncsWorld) {
   const std::vector<double> start_pose = OffsetJoint0(0.02);
   ASSERT_OK_AND_ASSIGN(
       std::unique_ptr<ExecuteGeometricTrajectory> skill,
@@ -599,9 +603,10 @@ TEST_F(ExecuteGeometricTrajectoryTest, ExecuteStopsEarlyOnSignalCondition) {
   EXPECT_NEAR(SyncedJoint0(), stop_pose[0], 1e-6);
 }
 
-// Settling timeout maps to structured status code 10701 while preserving
+// Settling timeout returns an ICON execution error while preserving
 // kDeadlineExceeded and syncing Object World.
-TEST_F(ExecuteGeometricTrajectoryTest, ExecuteSettlingTimeoutReturns10701) {
+TEST_F(ExecuteGeometricTrajectoryTest,
+       ExecuteSettlingTimeoutReturnsIconExecutionError) {
   const std::vector<double> final_pose = OffsetJoint0(0.28);
 
   icon::SessionWill session_will;
@@ -657,10 +662,10 @@ TEST_F(ExecuteGeometricTrajectoryTest, GetFootprintReservesWriteOnArmPart) {
       StatusIs(absl::StatusCode::kInvalidArgument));
 }
 
-// Preview records timed world updates without mutating Object World and
-// rejects start position drift with 10101.
+// Preview records per-sample joint-position updates with elapsed durations for
+// animation playback and rejects start poses that drifted from Object World.
 TEST_F(ExecuteGeometricTrajectoryTest,
-       PreviewRecordsTimedUpdatesAndChecksDrift10101) {
+       PreviewRecordsJointTrajectoryUpdatesAndRejectsStartDrift) {
   ASSERT_OK_AND_ASSIGN(
       std::unique_ptr<ExecuteGeometricTrajectory> skill,
       MakeSkillWithFakeIcon(initial_joints_, /*session_behaviors=*/{}));
@@ -688,7 +693,7 @@ TEST_F(ExecuteGeometricTrajectoryTest,
   EXPECT_NEAR(absl::ToDoubleSeconds(total_elapsed),
               result.trajectory_duration_sec(), 1e-6);
 
-  // Drifted start waypoint returns structured error 10101 in Preview.
+  // Drifted start waypoint returns a start position drift error in Preview.
   std::unique_ptr<RecordingPreviewContext> drift_ctx =
       MakeRecordingPreviewContext();
   const ExecuteGeometricTrajectoryParams drifted =
@@ -730,7 +735,7 @@ TEST_F(ExecuteGeometricTrajectoryTest,
               Optional(kCollisionValidationErrorCode));
 }
 
-// Negative blending radius propagates 10501 across Preview().
+// Negative blending radius returns a joint limit error in Preview().
 TEST_F(ExecuteGeometricTrajectoryTest, PreviewRejectsNegativeBlendingRadius) {
   ASSERT_OK_AND_ASSIGN(
       std::unique_ptr<ExecuteGeometricTrajectory> skill,
