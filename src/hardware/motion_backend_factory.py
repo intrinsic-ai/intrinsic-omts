@@ -29,7 +29,7 @@ from src.hardware.motion_backend import (
   MotionBackendInterface,
 )
 from third_party.intrinsic_moveit.moveit_motion_backend import (
-  MoveItTwoStageMotionBackend,
+  MoveItMotionBackend,
 )
 
 
@@ -60,7 +60,7 @@ def create_motion_backend(
       config=robot_config,
     )
   if planner_type is MotionPlannerType.MOVEIT:
-    return MoveItTwoStageMotionBackend(
+    return MoveItMotionBackend(
       solution=solution,
       robot_config=robot_config,
       group_name=motion_config.moveit_group_name,
