@@ -41,7 +41,7 @@ planner by context.
 The integration connects OMTS behavior orchestration to MoveIt 2 and MoveIt Task Constructor (MTC). To keep components simple and decoupled, the architecture is divided into three distinct flows:
 1. **Planning Scene Synchronization**: How the robot state and world objects are streamed into MoveIt in real time (used by RViz and MTC grasp planning).
 2. **Grasp Planning & Execution**: How OMTS requests grasps, updates the world, and executes approach motions.
-3. **Two-Stage Motion Planning & Execution**: How `MoveItTwoStageMotionBackend` plans geometric paths per `world_id` and executes time-parameterized trajectories on ICON.
+3. **Two-Stage Motion Planning & Execution**: How `MoveItMotionBackend` plans geometric paths per `world_id` and executes time-parameterized trajectories on ICON.
 
 ### 1. Planning Scene Synchronization
 
@@ -123,13 +123,13 @@ flowchart TD
 
 ### 3. Two-Stage Motion Planning & Execution
 
-When `--motion_planner=moveit` is selected, `MoveItTwoStageMotionBackend` replaces single-skill `move_robot` calls with a two-skill sequence (wrapped in `bt.Retry` whenever `moveit_retry_attempts > 1`) while leaving `move_to_contact` native:
+When `--motion_planner=moveit` is selected, `MoveItMotionBackend` replaces single-skill `move_robot` calls with a two-skill sequence (wrapped in `bt.Retry` whenever `moveit_retry_attempts > 1`) while leaving `move_to_contact` native:
 
 ```mermaid
 flowchart LR
     subgraph OMTS["intrinsic-omts: OMTS App and Motion Backend"]
         direction TB
-        ROB["MoveItTwoStageMotionBackend"]
+        ROB["MoveItMotionBackend"]
         S1["Stage 1: ai.intrinsic.moveit_plan_motion_skill"]
         S2["Stage 2: ai.intrinsic.execute_geometric_trajectory"]
         ROB -->|"Per move: bt.Retry > bt.Sequence"| S1
@@ -170,7 +170,7 @@ flowchart LR
 | :--- | :--- |
 | [`moveit_grasp_planner.py`](./moveit_grasp_planner.py) | `MoveItGraspPlannerInterface` (implements the first-party [`GraspPlannerInterface`](../../src/hardware/grasping.py)) and its `MoveItGraspPlanner` / `MockMoveItGraspPlanner` implementations; surface constants. |
 | [`moveit_grasp_planning.py`](./moveit_grasp_planning.py) | `build_moveit_grasp_planning_subtree` — plan a grasp, then approach the resulting pre-grasp. |
-| [`moveit_motion_backend.py`](./moveit_motion_backend.py) | `MoveItTwoStageMotionBackend` (implements [`MotionBackendInterface`](../../src/hardware/motion_backend.py)) building two-stage `moveit_plan_motion_skill` + `execute_geometric_trajectory` Behavior Tree nodes. |
+| [`moveit_motion_backend.py`](./moveit_motion_backend.py) | `MoveItMotionBackend` (implements [`MotionBackendInterface`](../../src/hardware/motion_backend.py)) building two-stage `moveit_plan_motion_skill` + `execute_geometric_trajectory` Behavior Tree nodes. |
 | [`proto/moveit_planning_service.proto`](./proto/moveit_planning_service.proto) | `MoveItPlanningServiceConfig` schema used to validate `moveit_planning_service_config.textproto` and generate asset metadata without unpacking the service bundle. |
 | [`tools/moveit_plan_grasp_and_move.py`](./tools/moveit_plan_grasp_and_move.py) | CLI tool to plan a grasp on target workpiece(s) and move the arm to pre-grasp. |
 | [`tests/`](./tests/) | Offline unit tests for grasp planning (`test_moveit_grasp_planning.py`) and two-stage motion backend (`test_moveit_motion_backend.py`). |
@@ -487,11 +487,11 @@ motion:
 
 Behavior and v1 scope notes:
 
-- `MoveItTwoStageMotionBackend` always passes `enable_collision_validation=True`
+- `MoveItMotionBackend` always passes `enable_collision_validation=True`
   so `execute_geometric_trajectory` validates collisions against the full Object
   World model (including the 64 mm FT spacer and gripper geometry) even at zero
   blending radius.
-- When `moveit_retry_attempts > 1`, `MoveItTwoStageMotionBackend` wraps each
+- When `moveit_retry_attempts > 1`, `MoveItMotionBackend` wraps each
   move's `[plan, execute]` sequence unconditionally in `bt.Retry` so
   start-pose drift (`10101`) or transient planning errors replan from the live
   pose.

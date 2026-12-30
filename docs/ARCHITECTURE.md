@@ -162,7 +162,7 @@ attachments stay directly on `Robot`.
 | Backend | Skills Executed |
 | :--- | :--- |
 | `intrinsic` (default) | `DefaultMotionBackend` invokes `ai.intrinsic.move_robot`. |
-| `moveit` | `MoveItTwoStageMotionBackend` runs `ai.intrinsic.moveit_plan_motion_skill` (generates a geometric motion plan) followed by `ai.intrinsic.execute_geometric_trajectory` (time-parameterizes the geometric path and executes it on the ICON controller). See [`third_party/intrinsic_moveit/README.md`](../third_party/intrinsic_moveit/README.md) for architecture, sideloading, YAML tuning, and v1 limits. |
+| `moveit` | `MoveItMotionBackend` runs `ai.intrinsic.moveit_plan_motion_skill` (generates a geometric motion plan) followed by `ai.intrinsic.execute_geometric_trajectory` (time-parameterizes the geometric path and executes it on the ICON controller). See [`third_party/intrinsic_moveit/README.md`](../third_party/intrinsic_moveit/README.md) for architecture, sideloading, YAML tuning, and v1 limits. |
 
 ---
 

@@ -10,7 +10,7 @@ nodes (`bt.Task` / `bt.Sequence`).
 | :--- | :--- | :--- | :--- |
 | [`robot.py`](robot.py) | — | `Robot` | Delegates collision-free arm moves to `MotionBackendInterface`; directly wraps `move_to_contact`, `attach_object_to_robot`, `detach_object` |
 | [`motion_backend.py`](motion_backend.py) | `MotionBackendInterface` | `DefaultMotionBackend` | `move_robot` (`JOINT`, `LINEAR`, `ANY`, `RelativePoseEquality`, `RotationCone`) |
-| [`motion_backend_factory.py`](motion_backend_factory.py) | — | `create_motion_backend` factory | Maps a `MotionPlannerType` to a backend instance: `DefaultMotionBackend` for `intrinsic`, `MoveItTwoStageMotionBackend` ([`third_party/intrinsic_moveit/`](../../third_party/intrinsic_moveit/README.md)) for `moveit`. |
+| [`motion_backend_factory.py`](motion_backend_factory.py) | — | `create_motion_backend` factory | Maps a `MotionPlannerType` to a backend instance: `DefaultMotionBackend` for `intrinsic`, `MoveItMotionBackend` ([`third_party/intrinsic_moveit/`](../../third_party/intrinsic_moveit/README.md)) for `moveit`. |
 | [`gripper.py`](gripper.py) | `GripperInterface` | `RobotiqGripper`, `DioGripper` | `gripper_cmd_skill` (metric finger joint position), `dio_set_output` (solenoid/relay pins) |
 | [`machine.py`](machine.py) | `CncMachineInterface` | `DioCncMachine` | `dio_set_output`, `dio_wait_for_input` / `dio_read_input`, `enable_gripper`, `control_pinch_gripper`, `update_world` (belief-world door/vise joint synchronization) |
 | [`vision.py`](vision.py) | `VisionInterface` | `OrbbecVision` | `capture_images`, `estimate_pose_multi_view` (FoundationPose), `bt.PythonScript` dynamic frame calculation wrapped in `bt.Retry` |
