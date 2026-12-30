@@ -22,15 +22,21 @@ from src.hardware.machine import (
   CncMachineInterface,
   DioCncMachine,
 )
+from src.hardware.motion_backend import (
+  DefaultMotionBackend,
+  MotionBackendInterface,
+)
 from src.hardware.robot import Robot
 from src.hardware.vision import OrbbecVision, VisionInterface
 
 __all__ = [
   "CncMachineInterface",
+  "DefaultMotionBackend",
   "DioCncMachine",
   "DioGripper",
   "GraspPlannerInterface",
   "GripperInterface",
+  "MotionBackendInterface",
   "OrbbecVision",
   "Robot",
   "RobotiqGripper",

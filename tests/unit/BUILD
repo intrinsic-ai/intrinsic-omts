@@ -131,10 +131,12 @@ py_test(
         "//src/core:types",
         "//src/hardware:gripper",
         "//src/hardware:machine",
+        "//src/hardware:motion_backend",
         "//src/hardware:robot",
         "//src/hardware:vision",
         "@com_google_absl_py//absl/testing:absltest",
         "@intrinsic-core//intrinsic_sdk/intrinsic/solutions:behavior_tree",
+        "@intrinsic_apis//intrinsic/icon/proto:joint_space_py_pb2",
     ],
 )
 
