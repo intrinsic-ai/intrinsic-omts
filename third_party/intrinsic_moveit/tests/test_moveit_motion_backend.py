@@ -12,7 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-"""Unit tests for `MoveItTwoStageMotionBackend`."""
+"""Unit tests for `MoveItMotionBackend`."""
 
 from typing import Any
 from unittest import mock
@@ -28,7 +28,7 @@ from src.core.types import JointPosition
 from src.hardware.motion_backend import MotionBackendInterface
 from src.hardware.robot import Robot
 from third_party.intrinsic_moveit.moveit_motion_backend import (
-  MoveItTwoStageMotionBackend,
+  MoveItMotionBackend,
 )
 
 
@@ -102,7 +102,7 @@ def _make_mock_solution() -> tuple[
   return solution, plan_skill, execute_skill
 
 
-class MoveItTwoStageMotionBackendTest(absltest.TestCase):
+class MoveItMotionBackendTest(absltest.TestCase):
   def setUp(self) -> None:
     super().setUp()
     self.robot_config = RobotConfig(
@@ -111,7 +111,7 @@ class MoveItTwoStageMotionBackendTest(absltest.TestCase):
       tool_frame_name="tool_frame",
     )
     self.solution, self.plan_skill, self.execute_skill = _make_mock_solution()
-    self.backend = MoveItTwoStageMotionBackend(
+    self.backend = MoveItMotionBackend(
       solution=self.solution,
       robot_config=self.robot_config,
     )
@@ -124,7 +124,7 @@ class MoveItTwoStageMotionBackendTest(absltest.TestCase):
     with self.assertRaisesRegex(
       ValueError, r"moveit_plan_motion_skill.*inctl asset install"
     ):
-      MoveItTwoStageMotionBackend(
+      MoveItMotionBackend(
         solution=self.solution,
         robot_config=self.robot_config,
       )
@@ -134,56 +134,56 @@ class MoveItTwoStageMotionBackendTest(absltest.TestCase):
     with self.assertRaisesRegex(
       ValueError, r"execute_geometric_trajectory.*//:omts_solution"
     ):
-      MoveItTwoStageMotionBackend(
+      MoveItMotionBackend(
         solution=self.solution,
         robot_config=self.robot_config,
       )
 
   def test_init_validates_all_bounds(self) -> None:
     with self.assertRaisesRegex(ValueError, "group_name"):
-      MoveItTwoStageMotionBackend(
+      MoveItMotionBackend(
         solution=self.solution,
         robot_config=self.robot_config,
         group_name="",
       )
     with self.assertRaisesRegex(ValueError, "group_name"):
-      MoveItTwoStageMotionBackend(
+      MoveItMotionBackend(
         solution=self.solution,
         robot_config=self.robot_config,
         group_name="   ",
       )
     with self.assertRaisesRegex(ValueError, "tool_frame_name"):
-      MoveItTwoStageMotionBackend(
+      MoveItMotionBackend(
         solution=self.solution,
         robot_config=self.robot_config,
         tool_frame_name="",
       )
     with self.assertRaisesRegex(ValueError, "tool_frame_name"):
-      MoveItTwoStageMotionBackend(
+      MoveItMotionBackend(
         solution=self.solution,
         robot_config=self.robot_config,
         tool_frame_name="  ",
       )
     with self.assertRaisesRegex(ValueError, "timeout_ms"):
-      MoveItTwoStageMotionBackend(
+      MoveItMotionBackend(
         solution=self.solution,
         robot_config=self.robot_config,
         timeout_ms=0.0,
       )
     with self.assertRaisesRegex(ValueError, "timeout_ms"):
-      MoveItTwoStageMotionBackend(
+      MoveItMotionBackend(
         solution=self.solution,
         robot_config=self.robot_config,
         timeout_ms=-10.0,
       )
     with self.assertRaisesRegex(ValueError, "retry_attempts"):
-      MoveItTwoStageMotionBackend(
+      MoveItMotionBackend(
         solution=self.solution,
         robot_config=self.robot_config,
         retry_attempts=0,
       )
     with self.assertRaisesRegex(ValueError, "blending_radius_rad"):
-      MoveItTwoStageMotionBackend(
+      MoveItMotionBackend(
         solution=self.solution,
         robot_config=self.robot_config,
         blending_radius_rad=-0.01,
@@ -228,7 +228,7 @@ class MoveItTwoStageMotionBackendTest(absltest.TestCase):
     self.assertEqual(list(seq_vec.joints), [0.6, 0.5, 0.4, 0.3, 0.2, 0.1])
 
   def test_retry_attempts_one_omits_retry_wrapper(self) -> None:
-    backend = MoveItTwoStageMotionBackend(
+    backend = MoveItMotionBackend(
       solution=self.solution,
       robot_config=self.robot_config,
       retry_attempts=1,

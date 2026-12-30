@@ -81,7 +81,7 @@ def _require_skill(solution: Any, skill_name: str) -> Any:
   return skill
 
 
-class MoveItTwoStageMotionBackend(MotionBackendInterface):
+class MoveItMotionBackend(MotionBackendInterface):
   """Two-stage MoveIt motion backend for single-robot OMTS cells."""
 
   def __init__(
@@ -284,12 +284,12 @@ class MoveItTwoStageMotionBackend(MotionBackendInterface):
     del cone_opening_half_angle
     if allow_tool_z_rotation:
       raise NotImplementedError(
-        "MoveItTwoStageMotionBackend does not support "
+        "MoveItMotionBackend does not support "
         "allow_tool_z_rotation=True in v1; use --motion_planner=intrinsic."
       )
     if moving_frame_offset is not None:
       raise NotImplementedError(
-        "MoveItTwoStageMotionBackend does not support moving_frame_offset "
+        "MoveItMotionBackend does not support moving_frame_offset "
         "in v1; use --motion_planner=intrinsic."
       )
 
